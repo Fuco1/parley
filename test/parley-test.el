@@ -1051,24 +1051,6 @@ so a face that leaked past the name into one of them is found."
         (should (equal-including-properties (substring open 70)
                                             (substring plain 70)))))))
 
-(ert-deftest parley-test-finds-no-buffer-without-the-view-loaded ()
-  "Asking for a session's buffer with only `parley' loaded answers nil.
-The variable a buffer records its session in is the view's, and
-`parley' cannot require the view, so the lookup reads it by name
-in an Emacs that may never have defined it.  The suite loads
-every test file into one Emacs, and the view with them, so the
-question is put to a child Emacs that loads `parley' alone."
-  (with-temp-buffer
-    (should (eq 0 (call-process
-                   (expand-file-name invocation-name invocation-directory)
-                   nil '(t nil) nil "-Q" "--batch"
-                   "-L" (file-name-directory (locate-library "parley"))
-                   "-l" "parley" "--eval"
-                   "(prin1 (list (featurep 'parley-transcript)
-                                 (parley-session-buffer
-                                  (list :session-id \"7c1d0f9a-0003\"))))")))
-    (should (equal (buffer-string) "(nil nil)"))))
-
 (ert-deftest parley-test-a-status-is-shown-and-faced-by-its-value ()
   "The status column holds the value a status is read as, in its face.
 A session that wrote `busy' is listed `working', the word the

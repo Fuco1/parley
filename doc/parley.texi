@@ -419,7 +419,9 @@ since moved to another window, because the name is a snapshot and the
 location in it is where the pane was, and the row would say one thing
 while the switch did the other.  The
 lookup is in @file{parley.el}, below both frontends, because the row is
-built there and @file{parley.el} cannot require the view.
+built there and @file{parley.el} cannot require the view.  The variable
+a buffer records its session in is in @file{parley.el} as well, because
+the lookup reads it.
 
 @strong{The read only mark has no column of its own.}  A column for it is
 blank on every session that has a pane, which is nearly all of them, and
