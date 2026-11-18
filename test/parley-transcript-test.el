@@ -454,7 +454,7 @@ apart by."
 (defun parley-transcript-test--buffers ()
   "Return every buffer following a session."
   (seq-filter (lambda (buffer)
-                (buffer-local-value 'parley-transcript-session buffer))
+                (buffer-local-value 'parley-buffer-session buffer))
               (buffer-list)))
 
 (defmacro parley-transcript-test--with-record (record &rest body)
@@ -1891,7 +1891,7 @@ saying six."
       (should (derived-mode-p 'comint-mode))
       (should (eq major-mode 'parley-transcript-mode))
       (should (process-live-p (get-buffer-process buffer)))
-      (should (equal (plist-get parley-transcript-session :transcript) file))
+      (should (equal (plist-get parley-buffer-session :transcript) file))
       ;; In the session's own directory, so that what the operator does
       ;; here happens where the session he is reading is working.
       (should (equal default-directory
@@ -1923,7 +1923,7 @@ what the buffer ends up following."
                                 (parley-session-fields session)))))
           (should (= 1 (length (parley-transcript-test--buffers))))
           (setq buffer (car (parley-transcript-test--buffers)))
-          (should (eq (buffer-local-value 'parley-transcript-session buffer)
+          (should (eq (buffer-local-value 'parley-buffer-session buffer)
                       session)))
       (when (buffer-live-p buffer) (kill-buffer buffer))
       (delete-file file))))
@@ -2047,7 +2047,7 @@ was asked for."
           (should (equal (sort (mapcar
                                 (lambda (buffer)
                                   (plist-get (buffer-local-value
-                                              'parley-transcript-session buffer)
+                                              'parley-buffer-session buffer)
                                              :session-id))
                                 buffers)
                                #'string<)
@@ -2126,7 +2126,7 @@ the newer one, because what `claude agents' said goes stale."
   (parley-transcript-test--with-session parley-transcript-test--lines
     (let ((process (get-buffer-process buffer))
           (again (plist-put (copy-sequence
-                             (buffer-local-value 'parley-transcript-session
+                             (buffer-local-value 'parley-buffer-session
                                                  buffer))
                             :status "busy")))
       (should (process-live-p process))
@@ -2134,7 +2134,7 @@ the newer one, because what `claude agents' said goes stale."
       (should (equal (parley-transcript-test--buffers) (list buffer)))
       (should (eq (get-buffer-process buffer) process))
       (should (process-live-p process))
-      (should (eq (buffer-local-value 'parley-transcript-session buffer)
+      (should (eq (buffer-local-value 'parley-buffer-session buffer)
                   again)))))
 
 
@@ -2215,7 +2215,7 @@ line fails every test below."
   "Return the line a transcript buffer following SESSION at STATUS shows."
   (with-temp-buffer
     (parley-transcript-mode)
-    (setq parley-transcript-session session
+    (setq parley-buffer-session session
           parley-transcript-status status)
     (parley-transcript-test--header (current-buffer))))
 
@@ -2520,8 +2520,8 @@ CALLS is what `parley-transcript-test--calls' returned."
 (defun parley-transcript-test--pane (buffer pane)
   "Tell BUFFER's session that it lives in tmux pane PANE."
   (with-current-buffer buffer
-    (setq parley-transcript-session
-          (plist-put parley-transcript-session :pane pane))))
+    (setq parley-buffer-session
+          (plist-put parley-buffer-session :pane pane))))
 
 (defun parley-transcript-test--submit (buffer text)
   "Type TEXT at BUFFER's prompt and submit it, as the operator would."
@@ -2696,7 +2696,7 @@ sent, which is the worst thing this could do."
   (skip-unless (executable-find "jq"))
   (parley-transcript-test--with-session parley-transcript-test--lines
     (should (parley-transcript-test--settled buffer))
-    (should-not (plist-get (buffer-local-value 'parley-transcript-session buffer)
+    (should-not (plist-get (buffer-local-value 'parley-buffer-session buffer)
                            :pane))
     (parley-transcript-test--with-tmux
       (let ((signalled (should-error
@@ -3899,7 +3899,7 @@ process and killed afterwards, and `session', the record whose
                          :session-id "0f6c2b7e-3a51-4d8e-9c1f-5b2a7d4e8c90")))
      (unwind-protect
          (with-temp-buffer
-           (setq parley-transcript-session session)
+           (setq parley-buffer-session session)
            (setq parley-transcript-status 'idle)
            ,@body)
        (delete-process process))))
@@ -3969,7 +3969,7 @@ instead."
     (parley-transcript-test--with-tmux
       (let ((parley-ccarchive-program parley-transcript-test--no-program))
         (dolist (pane '("%7" nil))
-          (setq parley-transcript-session (plist-put session :pane pane))
+          (setq parley-buffer-session (plist-put session :pane pane))
           (dolist (command '(parley-transcript-exit
                              parley-transcript-exit-and-archive))
             (dolist (status '(working waiting unknown))
@@ -3986,7 +3986,7 @@ It is idle, so the pane is the only thing about the session
 refusing it, and no archive program can be found, for the reason
 it cannot in the test of a session that is not idle."
   (parley-transcript-test--with-exiting
-    (setq parley-transcript-session (plist-put session :pane nil))
+    (setq parley-buffer-session (plist-put session :pane nil))
     (parley-transcript-test--with-tmux
       (let ((parley-ccarchive-program parley-transcript-test--no-program))
         (dolist (command '(parley-transcript-exit
@@ -4009,7 +4009,7 @@ wrong one would type `/exit' into the pane."
     (parley-transcript-test--with-tmux
       (parley-transcript-test--with-archivers 0
         (dolist (vendor '(claude codex))
-          (setq parley-transcript-session (plist-put session :vendor vendor))
+          (setq parley-buffer-session (plist-put session :vendor vendor))
           (let* ((missing parley-transcript-test--no-program)
                  (parley-ccarchive-program (if (eq vendor 'claude) missing
                                              parley-ccarchive-program))
@@ -4065,7 +4065,7 @@ a Claude Code session's, and `ccarchive' is not run at all: a
 Codex thread is nothing it knows.  The archive waits for the
 process as a Claude Code session's does."
   (parley-transcript-test--with-exiting
-    (setq parley-transcript-session (plist-put session :vendor 'codex))
+    (setq parley-buffer-session (plist-put session :vendor 'codex))
     (parley-transcript-test--with-tmux
       (parley-transcript-test--with-archivers 0
         (call-interactively #'parley-transcript-exit-and-archive)
@@ -4228,7 +4228,7 @@ opened it."
               (should (= looks 3))
               (should (= 1 (length (parley-transcript-test--buffers))))
               (setq buffer (car (parley-transcript-test--buffers)))
-              (should (eq (buffer-local-value 'parley-transcript-session buffer)
+              (should (eq (buffer-local-value 'parley-buffer-session buffer)
                           session))
               (should (eq (window-buffer here) buffer))
               (should (eq (window-buffer there) elsewhere))

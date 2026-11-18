@@ -2130,19 +2130,6 @@ this, so it is what that command's key and menu item run here."
 
 ;;; The buffer
 
-(defvar-local parley-transcript-session nil
-  "The session record this buffer follows, nil in a buffer that follows none.
-It is the plist `parley-sessions' returned for that session.")
-
-;; Permanent, because it is what this buffer is.  Which session a
-;; buffer follows does not change because the major mode was entered
-;; again over it, and a buffer that has lost the record follows
-;; nothing: its status reads `unknown' for good, whatever draws what
-;; the session is doing has nothing to draw, and
-;; `parley-transcript--buffer' no longer finds it for its own session
-;; and opens a second buffer over the same conversation.
-(put 'parley-transcript-session 'permanent-local t)
-
 (define-derived-mode parley-transcript-mode comint-mode "Parley"
   "Major mode for the transcript of a Claude Code or Codex session.
 
@@ -2326,7 +2313,7 @@ and history and all."
     ;; Outside the guard above, because a buffer already following this
     ;; session is following the record it was opened with, and what
     ;; `claude agents' says about a session goes stale.
-    (with-current-buffer buffer (setq parley-transcript-session session))
+    (with-current-buffer buffer (setq parley-buffer-session session))
     ;; The window the operator is already in, which is what every
     ;; caller of this asked for: go to this session.  `pop-to-buffer'
     ;; would hand the transcript to some other window and select that
@@ -2432,7 +2419,7 @@ read once a tick however many of them there are.  `unknown' until
 the first tick has run, which is what a buffer nothing is showing
 stays at.")
 
-;; Permanent for the reason `parley-transcript-session' is: what the
+;; Permanent for the reason `parley-buffer-session' is: what the
 ;; session is doing does not change because the major mode was entered
 ;; again over the buffer.  The animation in front of the prompt reads
 ;; this on a tick ten times as fast as the one that writes it, so a
@@ -2464,7 +2451,7 @@ what it was doing when it died."
   (when (and (buffer-live-p buffer) (get-buffer-window buffer t))
     (with-current-buffer buffer
       (setq parley-transcript-status
-            (parley-session-status parley-transcript-session))
+            (parley-session-status parley-buffer-session))
       ;; What draws it is `parley-transcript--show-status', in the
       ;; section below: the cell it changes is part of the mark at the
       ;; head of the input zone, and the zone is that section's.
@@ -2548,7 +2535,7 @@ The working directory is not here.  It is a switcher column
 because the operator is choosing between sessions; in the buffer
 it is `default-directory', and a line repeating what the buffer
 already is spends a line on nothing."
-  (let* ((session parley-transcript-session)
+  (let* ((session parley-buffer-session)
          (pane (plist-get session :pane))
          (location (and pane (parley-known-pane-location pane))))
     (string-join
@@ -3052,9 +3039,9 @@ background agent, though it runs inside tmux; neither can be
 typed into at all, and an error beats a send that silently goes
 nowhere.  The name is the one `parley-session-name' gives, which
 every other display of the session shows it under."
-  (or (plist-get parley-transcript-session :pane)
+  (or (plist-get parley-buffer-session :pane)
       (user-error "Session %s has no pane: read only"
-                  (parley-session-name parley-transcript-session))))
+                  (parley-session-name parley-buffer-session))))
 
 (defun parley-transcript--paste (pane string)
   "Paste STRING into tmux PANE as one bracketed paste, and submit it.
@@ -3218,7 +3205,7 @@ holds, which is what its header line shows, so the command refuses
 on what the operator was looking at when he ran it."
   (unless (eq parley-transcript-status 'idle)
     (user-error "Session %s is %s, not idle: not exiting it"
-                (parley-session-name parley-transcript-session)
+                (parley-session-name parley-buffer-session)
                 parley-transcript-status))
   (parley-transcript--pane))
 
@@ -3258,7 +3245,7 @@ not the buffer's, so killing the buffer does not stop the
 archive."
   (interactive)
   (let* ((pane (parley-transcript--exit-pane))
-         (session parley-transcript-session)
+         (session parley-buffer-session)
          (program (parley-transcript--archive-program session)))
     (unless (executable-find program)
       (user-error "No `%s' to archive session %s with: not exiting it"

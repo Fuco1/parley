@@ -256,7 +256,7 @@ id: only that one row is drawn open, across the whole of its name
 column, and the three sessions sharing its name are not."
   (parley-switch-test--with-sessions
     (with-temp-buffer
-      (setq-local parley-transcript-session
+      (setq-local parley-buffer-session
                   (copy-sequence (parley-switch-test--session 4)))
       (should (equal (mapcar
                       (lambda (candidate)

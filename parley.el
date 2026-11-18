@@ -695,10 +695,23 @@ by each frontend."
           ;; colon of a location is the one after the tmux session.
           :window (if location (car (last (split-string location ":"))) ""))))
 
+(defvar-local parley-buffer-session nil
+  "The session record this buffer follows, nil in a buffer that follows none.
+It is the plist `parley-sessions' returned for that session.")
+
+;; Permanent, because it is what this buffer is.  Which session a
+;; buffer follows does not change because the major mode was entered
+;; again over it, and a buffer that has lost the record follows
+;; nothing: its status reads `unknown' for good, whatever draws what
+;; the session is doing has nothing to draw, and
+;; `parley-session-buffer' no longer finds it, so switching to its
+;; session opens a second buffer over the same conversation.
+(put 'parley-buffer-session 'permanent-local t)
+
 (defun parley-session-buffer (session)
   "Return the live buffer that follows SESSION, nil if there is none.
-That is a buffer whose `parley-transcript-session' carries
-SESSION's `:session-id'.
+That is a buffer whose `parley-buffer-session' carries SESSION's
+`:session-id'.
 
 This is the one test there is of whether a session has a buffer:
 `parley-transcript' shows the buffer it returns rather than
@@ -713,18 +726,10 @@ has ended leaves its buffer behind with its name still on it, and
 the next session in that pane would be handed it."
   (let ((id (plist-get session :session-id)))
     (seq-find (lambda (buffer)
-                ;; `parley-transcript-session' is the view's, and this
-                ;; file cannot require the view.  A buffer has its own
-                ;; binding of it only once the view has set one, so
-                ;; `local-variable-p' answers nil for every buffer
-                ;; while the view is not loaded, where
-                ;; `buffer-local-value' would signal on a variable
-                ;; nothing has defined.
-                (and (local-variable-p 'parley-transcript-session buffer)
-                     (equal (plist-get (buffer-local-value
-                                        'parley-transcript-session buffer)
-                                       :session-id)
-                            id)))
+                (equal (plist-get (buffer-local-value
+                                   'parley-buffer-session buffer)
+                                  :session-id)
+                       id))
               (buffer-list))))
 
 ;; Why the faces go on the row and not in the picker is Info node

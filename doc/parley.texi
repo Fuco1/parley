@@ -28,7 +28,9 @@ of it needs to know, is its docstring's, in @kbd{C-h f} and @kbd{C-h v}.
 @menu
 * Discovery::   What a session is, how one is found, why standard input
                   is the discriminator, how a Codex session is found by its
-                  pane title, and where what it is doing now is read from.
+                  pane title, where what it is doing now is read from, the
+                  order sessions are listed in, the placeholders and the
+                  tag, and the row a session is listed by and its colours.
 * Switcher::    Picking a session: why the switcher is built on sallet,
                   why it has a source per CLI, why sallet is optional,
                   and the minibuffer reader the pick falls back to
@@ -419,7 +421,9 @@ since moved to another window, because the name is a snapshot and the
 location in it is where the pane was, and the row would say one thing
 while the switch did the other.  The
 lookup is in @file{parley.el}, below both frontends, because the row is
-built there and @file{parley.el} cannot require the view.
+built there and @file{parley.el} cannot require the view.  The variable
+a buffer records its session in is in @file{parley.el} as well, because
+the lookup reads it.
 
 @strong{The read only mark has no column of its own.}  A column for it is
 blank on every session that has a pane, which is nearly all of them, and
