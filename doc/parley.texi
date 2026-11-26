@@ -606,6 +606,9 @@ and a launch arriving after it starts nothing.
 @strong{A message that says nothing and carries no id is dropped rather
 than emitted empty}, which is what becomes of every other
 @code{tool_result} turn and of an assistant turn that was only thinking.
+A message between two sessions is the exception: it is emitted, and its
+heading rendered, even when its body is blank, because the heading is
+what says a message passed between them.
 
 @strong{jq block buffers a pipe}, and a live session whose output waits
 for a buffer to fill looks frozen.  Which flags hold that off, and what

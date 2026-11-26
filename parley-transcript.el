@@ -192,7 +192,9 @@ can quote a `<cross-session-message>' in a turn of his own.
 
 A message that renders to nothing is dropped rather than emitted
 empty, which is what becomes of a `tool_result' turn and of an
-assistant turn that was only thinking.
+assistant turn that was only thinking.  A message between two
+sessions is the exception, emitted even when its body is blank,
+because the line heading it is what says a message passed.
 
 The count is per message and the run is not collapsed here.  A
 run cannot be counted until it ends, so collapsing it would hold
