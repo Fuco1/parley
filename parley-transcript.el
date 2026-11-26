@@ -644,11 +644,24 @@ A message between two sessions is a record carrying `from', the
 session it came from, or `to', the session it went to, and the
 text under the line is what was said in it.  Under no line it
 would read as this session's agent answering the operator, which
-it is at neither end, so the line says whose it is first."
-  (let ((from (alist-get 'from record))
-        (to (alist-get 'to record)))
-    (cond (from (parley-transcript--renderer-line (concat "Message from " from)))
-          (to (parley-transcript--renderer-line (concat "Message to " to))))))
+it is at neither end, so the line says whose it is first.
+
+It is a block shaped and faced as `parley-transcript--renderer-line'
+makes one, but the name in it is written whole: its trailing
+whitespace is part of it, so nothing trims it.  A carriage return
+or a backspace in it is written as the `^M' or `^H' Emacs shows
+such a character as, because comint carries out either one it
+inserts, and would erase the heading in front of it."
+  (let* ((from (alist-get 'from record))
+         (name (or from (alist-get 'to record))))
+    (when name
+      (propertize
+       (concat "\n● Message " (if from "from " "to ")
+               (replace-regexp-in-string
+                "[\b\r]" (lambda (char) (text-char-description (aref char 0)))
+                name t t)
+               "\n")
+       'font-lock-face 'parley-tool-run))))
 
 (defconst parley-transcript--skill-base-rx
   "\\`Base directory for this skill: \\(.*\\)"

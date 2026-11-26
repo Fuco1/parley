@@ -238,12 +238,14 @@ it as this attachment, and never as a `user' turn of its own."
   "Another Claude session sent a message:"
   "The line the harness writes over a message it delivers to an idle session.")
 
-(defun parley-transcript-test--peer-origin (body)
+(defun parley-transcript-test--peer-origin (body &optional name)
   "Return the `origin' a message saying BODY reaches its receiver under.
-From `parley-transcript-test--sender', over its socket, with the
-fields the harness writes beside the ones parley reads."
+From NAME, or `parley-transcript-test--sender' without one, over
+its socket, with the fields the harness writes beside the ones
+parley reads."
   `((kind . "peer") (from . "uds:/run/user/1000/cc-socks/8381.sock")
-    (verifiedPeerPid . 8381) (name . ,parley-transcript-test--sender)
+    (verifiedPeerPid . 8381)
+    (name . ,(or name parley-transcript-test--sender))
     (fromMode . "prompting") (body . ,body) (verifiedLocal . t)))
 
 (defun parley-transcript-test--handback-origin (body &optional type)
@@ -2089,6 +2091,33 @@ another, so the buffer is five renderer lines and nothing else."
                                  "\n\n● Message to extended orc watch\n"
                                  "\n● 3 tool calls\n")
                         . parley-tool-run)))))))
+
+(ert-deftest parley-transcript-test-heads-a-message-with-the-whole-name ()
+  "The line heading a message names the other session whole, on one line.
+A session's directory may end in spaces and may hold a carriage
+return or a backspace, and the name is that directory.  The
+spaces stay, and either character is shown as the `^M' or `^H'
+Emacs shows it as, where comint would otherwise carry it out and
+erase the heading in front of it.  Received while idle, received
+mid-turn and sent alike."
+  (skip-unless (executable-find "jq"))
+  (let ((name "foreman /tmp/a\rb\bc  ")
+        (shown "foreman /tmp/a^Mb^Hc  "))
+    (parley-transcript-test--with-session
+        (list (parley-transcript-test--delivered
+               (parley-transcript-test--peer-origin "idle" name)
+               (parley-transcript-test--copy "idle"))
+              (parley-transcript-test--queued
+               (parley-transcript-test--peer-origin "working" name)
+               (parley-transcript-test--copy "working"))
+              (parley-transcript-test--send "name" name "sent"))
+      (should (equal (parley-transcript-test--wait
+                      (lambda ()
+                        (let ((lines (parley-transcript-test--shown buffer)))
+                          (and (= 6 (length lines)) lines))))
+                     (list (concat "● Message from " shown) "idle"
+                           (concat "● Message from " shown) "working"
+                           (concat "● Message to " shown) "sent"))))))
 
 (ert-deftest parley-transcript-test-shows-nothing-for-a-hand-back ()
   "A subagent's report to its session renders nothing, peer origin though it has.
