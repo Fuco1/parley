@@ -656,10 +656,12 @@ transcript -- launched nothing and projects to nothing at all."
 At the receiving end that is the origin's `body' and `name', from
 the `user' record and the attachment alike, and none of the
 wrapper, the socket or the paragraph the harness writes round it.
-At the sending end it is the call's `message' and `to', after
-the object for the rest of the message the call is in, which
-counts its other calls and not the send.  A send to a subagent
-is a call like any other and is only counted."
+At the sending end it is the call's `message' and `to', standing
+where the call stands in the record it is in: the text and the
+call before it are one object ahead of it, and the two calls
+after it another object after it, so the send is counted in
+neither.  A send to a subagent is a call like any other and is
+only counted."
   (skip-unless (executable-find "jq"))
   (let* ((from (concat "\"from\":"
                        (json-serialize parley-transcript-test--sender)))
@@ -676,12 +678,16 @@ is a call like any other and is only counted."
                         . ((role . "assistant")
                            (content
                             . [((type . "text") (text . "Telling them."))
+                               ((type . "tool_use") (name . "Read")
+                                (input . ((file_path . "/x"))))
                                ((type . "tool_use") (name . "SendMessage")
                                 (input . ((to . "extended orc watch")
                                           (message . "rebase now")
                                           (recipient_kind . "name"))))
                                ((type . "tool_use") (name . "Bash")
-                                (input . ((command . "ls"))))])))))
+                                (input . ((command . "ls"))))
+                               ((type . "tool_use") (name . "Bash")
+                                (input . ((command . "pwd"))))])))))
                     (parley-transcript-test--send
                      "agent" "a02b55cf3006a3ef4" "look again"))
               ""))
@@ -698,6 +704,8 @@ is a call like any other and is only counted."
                          (concat "{\"role\":\"assistant\",\"meta\":false,"
                                  "\"text\":\"rebase now\","
                                  "\"to\":\"extended orc watch\"}")
+                         (concat "{\"role\":\"assistant\",\"meta\":false,"
+                                 "\"text\":\"\",\"tools\":2}")
                          (concat "{\"role\":\"assistant\",\"meta\":false,"
                                  "\"text\":\"\",\"tools\":1}"))))))
 
@@ -1961,6 +1969,68 @@ message the harness writes beside it reaches the buffer nowhere."
     (with-current-buffer buffer
       (goto-char (point-min))
       (should-not (search-forward parley-transcript-test--payload nil t)))))
+
+(ert-deftest parley-transcript-test-renders-a-send-where-it-stands-in-its-record ()
+  "A send renders between the calls made before it and the calls made after it.
+One record holding a call, the send and two more calls renders a
+line saying one call, the message, and a line saying two.  The
+two calls after the send are made after it, so the run the send
+ends counts neither of them."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (json-serialize
+             `((type . "assistant")
+               (message
+                . ((role . "assistant")
+                   (content
+                    . [((type . "tool_use") (name . "Bash")
+                        (input . ((command . "ls"))))
+                       ((type . "tool_use") (name . "SendMessage")
+                        (input . ((to . "extended orc watch")
+                                  (message . "rebase now")
+                                  (recipient_kind . "name"))))
+                       ((type . "tool_use") (name . "Bash")
+                        (input . ((command . "pwd"))))
+                       ((type . "tool_use") (name . "Read")
+                        (input . ((file_path . "/x"))))]))))))
+    (should (equal (parley-transcript-test--wait
+                    (lambda ()
+                      (let ((shown (parley-transcript-test--shown buffer)))
+                        (and (= 4 (length shown)) shown))))
+                   (list "● 1 tool call"
+                         "● Message to extended orc watch"
+                         "rebase now"
+                         "● 2 tool calls")))))
+
+(ert-deftest parley-transcript-test-heads-a-message-with-nothing-said-in-it ()
+  "A message whose text is blank still renders its line, and still ends a run.
+Received while idle, received mid-turn and sent, each with
+nothing but whitespace said in it: each is the line naming the
+other session and nothing under it.  A message passed whatever
+it said, and the line is what says so.  The run of calls before
+the three ends at the first, and the calls after them start
+another, so the buffer is five renderer lines and nothing else."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--tool-turn 2)
+            (parley-transcript-test--received "  \n")
+            (parley-transcript-test--received-mid-turn " ")
+            (parley-transcript-test--send "name" "extended orc watch" " \n ")
+            (parley-transcript-test--tool-turn 3))
+    (let ((from (concat "● Message from " parley-transcript-test--sender)))
+      (should (equal (parley-transcript-test--wait
+                      (lambda ()
+                        (let ((shown (parley-transcript-test--shown buffer)))
+                          (and (= 5 (length shown)) shown))))
+                     (list "● 2 tool calls" from from
+                           "● Message to extended orc watch"
+                           "● 3 tool calls")))
+      (should (equal (parley-transcript-test--shape
+                      (with-current-buffer buffer (buffer-string)))
+                     `((,(concat "\n● 2 tool calls\n\n" from "\n\n" from
+                                 "\n\n● Message to extended orc watch\n"
+                                 "\n● 3 tool calls\n")
+                        . parley-tool-run)))))))
 
 (ert-deftest parley-transcript-test-shows-nothing-for-a-hand-back ()
   "A subagent's report to its session renders nothing, peer origin though it has.

@@ -79,32 +79,36 @@
    "  and .input.recipient_kind == \"name\""
    "  and (.input.to | type) == \"string\""
    "  and (.input.message | type) == \"string\";"
+   " def segments: reduce .[] as $block ([[]];"
+   "  if $block | sent then . + [$block, []]"
+   "  else .[length - 1] += [$block] end);"
    " if .type == \"user\" and .isCompactSummary == true then"
    "   {role: .type, meta: true, compacted: true}"
    " elif .type == \"user\" and .isMeta == true and (.origin | peer) then"
    "   .origin | received"
    " elif .type == \"user\" or .type == \"assistant\" then"
-   "   (.message.content // \"\") as $content"
-   "   | ([$content | arrays | .[] | select(.type == \"tool_result\")"
-   "       | .content // \"\" | joined] as $results"
-   "      | { role: .type,"
-   "          meta: (.isMeta == true),"
-   "          text: ($content | joined),"
-   "          tools: ($content | if type == \"array\""
-   "                             then [.[] | select(.type == \"tool_use\""
-   "                                                and (sent | not))]"
-   "                                  | length"
-   "                             else 0 end),"
-   "          shells: [$results[] | select(startswith(\"Command \"))"
-   "                   | capture(\"\\\\A.*background.*?ID: (?<id>[0-9a-z]+)\").id],"
-   "          agents: [$results[] | select(startswith(\"Async agent launched\"))"
-   "                   | capture(\"agentId: (?<id>[0-9a-z]+)\").id] }"
-   "      | .ended = (if .role == \"user\" then .text | ended else [] end)"
-   "      | select(.text != \"\" or .tools > 0 or .shells != [] or .agents != [])"
-   "      | del(.[] | select(. == []))),"
-   "     ($content | arrays | .[] | select(sent)"
-   "      | {role: \"assistant\", meta: false, text: .input.message,"
-   "         to: .input.to})"
+   "   {role: .type, meta: (.isMeta == true)} as $turn"
+   "   | (.message.content // \"\")"
+   "   | if type == \"array\" then segments[] else . end"
+   "   | if type == \"object\" then"
+   "       {role: \"assistant\", meta: false, text: .input.message,"
+   "        to: .input.to}"
+   "     else . as $content"
+   "       | [$content | arrays | .[] | select(.type == \"tool_result\")"
+   "          | .content // \"\" | joined] as $results"
+   "       | $turn"
+   "         + { text: ($content | joined),"
+   "             tools: ($content | if type == \"array\""
+   "                                then [.[] | select(.type == \"tool_use\")]"
+   "                                     | length"
+   "                                else 0 end),"
+   "             shells: [$results[] | select(startswith(\"Command \"))"
+   "                      | capture(\"\\\\A.*background.*?ID: (?<id>[0-9a-z]+)\").id],"
+   "             agents: [$results[] | select(startswith(\"Async agent launched\"))"
+   "                      | capture(\"agentId: (?<id>[0-9a-z]+)\").id] }"
+   "       | .ended = (if .role == \"user\" then .text | ended else [] end)"
+   "       | select(.text != \"\" or .tools > 0 or .shells != [] or .agents != [])"
+   "       | del(.[] | select(. == [])) end"
    " elif .type == \"queue-operation\" and .operation == \"enqueue\" then"
    "   {ended: (.content | strings | ended)} | select(.ended != [])"
    " elif .type == \"attachment\" and .attachment.type == \"queued_command\" then"
@@ -174,11 +178,13 @@ record's own text puts around it.  A hand-back carries `handback'
 and is a subagent's report to the session that launched it, so
 it takes the path every other injection takes -- whether or not
 it names the subagent's type.  The sending end is a `SendMessage'
-call whose `recipient_kind' is `name', emitted after the object
-for the record the call is in and counted in none of its `tools';
-one addressed to the session's own subagent stays a tool call
-like any other.  Its result is not read, so a send that failed
-is emitted as sent.
+call whose `recipient_kind' is `name', and the content of the
+record it is in is cut at each such call: the blocks before it
+are emitted as one object, the call as the message, and the
+blocks after it as another, so a call made after the send is
+counted after it and in no run the send ends.  One addressed to
+the session's own subagent stays a tool call like any other.
+Its result is not read, so a send that failed is emitted as sent.
 Each field the buffer shows has to be a string, and a record
 whose field is not stays on the path it would take as no message.
 Fields and not the text decide all of this, because the operator
@@ -1085,48 +1091,53 @@ inserted and then rewritten in place."
                           ;; comint has already put this one in the
                           ;; buffer; the transcript is only agreeing.
                           ((parley-transcript--echoed-p record) "")
-                          (t (parley-transcript--speech record)))))
+                          (t (parley-transcript--speech record))))
+                 ;; A message between two sessions is headed by a
+                 ;; block of its own, which says a message passed
+                 ;; even when what was said in it is blank.
+                 (heading (parley-transcript--message-line record)))
             ;; Anything the turn said ends the run that came before it,
             ;; and the calls it went on to make carry into the next
             ;; turn.  A turn that said nothing and only called tools is
             ;; therefore not a break in the run.
-            (unless (string= speech "")
+            (unless (and (string= speech "") (null heading))
               (when (> run 0)
                 (push (parley-transcript--tool-run run) blocks)
                 (setq offset (+ offset (length (car blocks))))
                 (setq run 0))
-              ;; A message between two sessions is headed by its own
-              ;; block, so what it said is offset past it as a turn
-              ;; is past the run line above.
-              (let ((heading (parley-transcript--message-line record)))
-                (when heading
-                  (push heading blocks)
-                  (setq offset (+ offset (length heading)))))
-              ;; A prompt is an imenu entry, and here is where its
-              ;; position is known: one character into the block it is
-              ;; about to be, past the blank line every block opens
-              ;; with.  Nothing an agent said or did is indexed, and
-              ;; neither is an injection: it is not a prompt, so the
-              ;; operator jumping through the index cannot land on
-              ;; one.
-              (when (and (equal (alist-get 'role record) "user")
-                         (not meta))
-                (push (cons (alist-get 'text record) (1+ offset))
-                      parley-transcript--pending))
-              ;; A table is recorded here for the same reason, and the
-              ;; same one character in: `parley-transcript--fontify'
-              ;; found it in the fontify buffer, which is the only
-              ;; buffer that can tell a table from a table inside a
-              ;; fence, and left where it was behind it.  Only what
-              ;; that call rendered, so the branch has to be the one
-              ;; that called it.
-              (when (equal (alist-get 'role record) "assistant")
-                (dolist (table parley-transcript--fontified-tables)
-                  (push (cons (+ offset 1 (car table))
-                              (+ offset 1 (cdr table)))
-                        parley-transcript--pending-tables)))
-              (push speech blocks)
-              (setq offset (+ offset (length speech))))
+              ;; What the message said is offset past its heading as a
+              ;; turn is past the run line above.
+              (when heading
+                (push heading blocks)
+                (setq offset (+ offset (length heading))))
+              ;; The rest is what was said, and a message with nothing
+              ;; said in it has its heading alone.
+              (unless (string= speech "")
+                ;; A prompt is an imenu entry, and here is where its
+                ;; position is known: one character into the block it is
+                ;; about to be, past the blank line every block opens
+                ;; with.  Nothing an agent said or did is indexed, and
+                ;; neither is an injection: it is not a prompt, so the
+                ;; operator jumping through the index cannot land on
+                ;; one.
+                (when (and (equal (alist-get 'role record) "user")
+                           (not meta))
+                  (push (cons (alist-get 'text record) (1+ offset))
+                        parley-transcript--pending))
+                ;; A table is recorded here for the same reason, and the
+                ;; same one character in: `parley-transcript--fontify'
+                ;; found it in the fontify buffer, which is the only
+                ;; buffer that can tell a table from a table inside a
+                ;; fence, and left where it was behind it.  Only what
+                ;; that call rendered, so the branch has to be the one
+                ;; that called it.
+                (when (equal (alist-get 'role record) "assistant")
+                  (dolist (table parley-transcript--fontified-tables)
+                    (push (cons (+ offset 1 (car table))
+                                (+ offset 1 (cdr table)))
+                          parley-transcript--pending-tables)))
+                (push speech blocks)
+                (setq offset (+ offset (length speech)))))
             (setq run (+ run (or (alist-get 'tools record) 0)))
             (parley-transcript--track-tasks record)))
         (setq parley-transcript--run run)
