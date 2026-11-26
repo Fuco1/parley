@@ -263,6 +263,20 @@ TYPE the origin has no `name' at all."
           " from-name=\"" parley-transcript-test--sender
           "\" from-mode=\"prompting\">\n" body "\n</cross-session-message>"))
 
+(defconst parley-transcript-test--copy-line
+  "The record's own copy, which the buffer never shows."
+  "The line a fixture's wrapper carries above the message.
+The harness writes the message into the wrapper as the origin's
+`body' holds it, and a fixture doing the same could not tell
+which of the two reached the buffer.")
+
+(defun parley-transcript-test--copy (body)
+  "Return the wrapper a fixture delivers BODY in, holding more than BODY.
+`parley-transcript-test--copy-line' and then BODY, so a buffer
+showing the wrapper's message shows a line the origin's lacks."
+  (parley-transcript-test--wrapped
+   (concat parley-transcript-test--copy-line "\n" body)))
+
 (defun parley-transcript-test--delivered (origin text)
   "Return the `user' record a message under ORIGIN is delivered in while idle.
 Marked `isMeta', and its text is TEXT: the whole of what the
@@ -279,7 +293,7 @@ it telling the agent how far to trust a peer."
   (parley-transcript-test--delivered
    (parley-transcript-test--peer-origin body)
    (concat parley-transcript-test--peer-opening "\n"
-           (parley-transcript-test--wrapped body)
+           (parley-transcript-test--copy body)
            "\n\nThis came from another Claude session -- not typed by your"
            " user.")))
 
@@ -295,7 +309,7 @@ never as a `user' record of its own.  TEXT is its prompt."
 (defun parley-transcript-test--received-mid-turn (body)
   "Return the attachment a message saying BODY reaches a working session in."
   (parley-transcript-test--queued (parley-transcript-test--peer-origin body)
-                                  (parley-transcript-test--wrapped body)))
+                                  (parley-transcript-test--copy body)))
 
 (defun parley-transcript-test--send (kind to message)
   "Return the assistant record of a `SendMessage' call sending MESSAGE to TO.
@@ -656,6 +670,8 @@ transcript -- launched nothing and projects to nothing at all."
 At the receiving end that is the origin's `body' and `name', from
 the `user' record and the attachment alike, and none of the
 wrapper, the socket or the paragraph the harness writes round it.
+The body is taken whole even where it quotes a wrapper of its
+own, which the record's text then holds nested in the harness's.
 At the sending end it is the call's `message' and `to', standing
 where the call stands in the record it is in: the text and the
 call before it are one object ahead of it, and the two calls
@@ -665,13 +681,17 @@ only counted."
   (skip-unless (executable-find "jq"))
   (let* ((from (concat "\"from\":"
                        (json-serialize parley-transcript-test--sender)))
+         (idle (concat "Did yours arrive as\n"
+                       (parley-transcript-test--wrapped "idle") "\ntoo?"))
+         (working (concat (parley-transcript-test--wrapped "working")
+                          "\nis what I got."))
          (projected
           (with-temp-buffer
             (insert
              (mapconcat
               (lambda (line) (concat line "\n"))
-              (list (parley-transcript-test--received "idle")
-                    (parley-transcript-test--received-mid-turn "working")
+              (list (parley-transcript-test--received idle)
+                    (parley-transcript-test--received-mid-turn working)
                     (json-serialize
                      `((type . "assistant")
                        (message
@@ -696,9 +716,10 @@ only counted."
             (split-string (buffer-string) "\n" t))))
     (should (equal projected
                    (list (concat "{\"role\":\"assistant\",\"meta\":false,"
-                                 "\"text\":\"idle\"," from "}")
+                                 "\"text\":" (json-serialize idle) "," from "}")
                          (concat "{\"role\":\"assistant\",\"meta\":false,"
-                                 "\"text\":\"working\"," from "}")
+                                 "\"text\":" (json-serialize working) ","
+                                 from "}")
                          (concat "{\"role\":\"assistant\",\"meta\":false,"
                                  "\"text\":\"Telling them.\",\"tools\":1}")
                          (concat "{\"role\":\"assistant\",\"meta\":false,"
@@ -1866,8 +1887,8 @@ the peer origin on that record is what makes it a message.  It
 renders as a line in the renderer's face naming the session that
 sent it, then what that session said, fontified as an assistant
 turn is, since it is an agent's words and not the operator's.
-The line over the wrapper, the wrapper and the paragraph under it
-reach the buffer nowhere."
+The line over the wrapper, the wrapper, the copy of the message
+it holds and the paragraph under it reach the buffer nowhere."
   (skip-unless (executable-find "jq"))
   (parley-transcript-test--with-session
       (list (parley-transcript-test--received parley-transcript-test--message))
@@ -1888,6 +1909,7 @@ reach the buffer nowhere."
     (should (parley-transcript-test--markdown-p buffer))
     (with-current-buffer buffer
       (dolist (absent (list parley-transcript-test--peer-opening
+                            parley-transcript-test--copy-line
                             "cross-session-message" "cc-socks" "This came from"))
         (goto-char (point-min))
         (should-not (search-forward absent nil t))))))
@@ -1898,7 +1920,8 @@ The turn it arrived in absorbs it as an attachment carrying the
 origin an idle session's record carries, so it is headed and
 shown the same way.  It is something said, so it ends the run of
 calls it arrived in the middle of, and the calls after it start
-another."
+another.  The wrapper and the copy of the message it holds reach
+the buffer nowhere."
   (skip-unless (executable-find "jq"))
   (parley-transcript-test--with-session
       (list (parley-transcript-test--tool-turn 2)
@@ -1924,7 +1947,8 @@ another."
                      ("\n● 1 tool call\n" . parley-tool-run))))
     (should (parley-transcript-test--markdown-p buffer))
     (with-current-buffer buffer
-      (dolist (absent (list "cross-session-message" "cc-socks"))
+      (dolist (absent (list parley-transcript-test--copy-line
+                            "cross-session-message" "cc-socks"))
         (goto-char (point-min))
         (should-not (search-forward absent nil t))))))
 
@@ -5290,7 +5314,8 @@ tables with it, at the receiving end and at the sending one.
 Where a table is is an offset into what the render pass returned,
 and the line heading a message stands in front of what was said,
 so a pass that forgot to count that line would lay the overlay
-over the wrong text."
+over the wrong text.  What was received is the origin's body, so
+the heading stands directly over the body's first line."
   (skip-unless (executable-find "jq"))
   (parley-transcript-test--with-session
       (list (parley-transcript-test--received
@@ -5307,7 +5332,11 @@ over the wrong text."
                            parley-transcript-test--table)))
       (dolist (form (mapcar #'parley-transcript-test--form overlays))
         (should (= 1 (length (seq-uniq
-                              (parley-transcript-test--boundaries form)))))))))
+                              (parley-transcript-test--boundaries form))))))
+      (should (string-prefix-p (concat "\n● Message from "
+                                       parley-transcript-test--sender
+                                       "\n\nHere:\n\n")
+                               (parley-transcript-test--text buffer))))))
 
 (ert-deftest parley-transcript-test-draws-a-table-that-needs-no-aligning ()
   "A table the agent lined up himself is drawn like every other one.
