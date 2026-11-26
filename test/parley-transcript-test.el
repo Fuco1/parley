@@ -257,10 +257,18 @@ TYPE the origin has no `name' at all."
     ,@(and type `((name . ,type)))
     (body . ,body) (handback . t) (handbackReportText . ,body)))
 
+(defconst parley-transcript-test--copy-sender "worker-3 /home/x/dev/orc/trees"
+  "The sender a fixture's wrapper names, which is not the origin's `name'.
+The harness writes the origin's `name' into the wrapper, and a
+fixture doing the same could not tell which of the two the line
+heading a message was read from.")
+
 (defun parley-transcript-test--wrapped (body)
-  "Return BODY in the wrapper the harness puts around a message it delivers."
+  "Return BODY in the wrapper the harness puts around a message it delivers.
+The wrapper names `parley-transcript-test--copy-sender' as the
+session that sent it."
   (concat "<cross-session-message from=\"uds:/run/user/1000/cc-socks/8381.sock\""
-          " from-name=\"" parley-transcript-test--sender
+          " from-name=\"" parley-transcript-test--copy-sender
           "\" from-mode=\"prompting\">\n" body "\n</cross-session-message>"))
 
 (defconst parley-transcript-test--copy-line
@@ -1910,6 +1918,7 @@ it holds and the paragraph under it reach the buffer nowhere."
     (with-current-buffer buffer
       (dolist (absent (list parley-transcript-test--peer-opening
                             parley-transcript-test--copy-line
+                            parley-transcript-test--copy-sender
                             "cross-session-message" "cc-socks" "This came from"))
         (goto-char (point-min))
         (should-not (search-forward absent nil t))))))
@@ -1948,6 +1957,7 @@ the buffer nowhere."
     (should (parley-transcript-test--markdown-p buffer))
     (with-current-buffer buffer
       (dolist (absent (list parley-transcript-test--copy-line
+                            parley-transcript-test--copy-sender
                             "cross-session-message" "cc-socks"))
         (goto-char (point-min))
         (should-not (search-forward absent nil t))))))
@@ -1999,32 +2009,56 @@ message the harness writes beside it reaches the buffer nowhere."
 One record holding a call, the send and two more calls renders a
 line saying one call, the message, and a line saying two.  The
 two calls after the send are made after it, so the run the send
-ends counts neither of them."
+ends counts neither of them.  A send with nothing said in it
+stands in the same place, its line alone."
   (skip-unless (executable-find "jq"))
-  (parley-transcript-test--with-session
-      (list (json-serialize
-             `((type . "assistant")
-               (message
-                . ((role . "assistant")
-                   (content
-                    . [((type . "tool_use") (name . "Bash")
-                        (input . ((command . "ls"))))
-                       ((type . "tool_use") (name . "SendMessage")
-                        (input . ((to . "extended orc watch")
-                                  (message . "rebase now")
-                                  (recipient_kind . "name"))))
-                       ((type . "tool_use") (name . "Bash")
-                        (input . ((command . "pwd"))))
-                       ((type . "tool_use") (name . "Read")
-                        (input . ((file_path . "/x"))))]))))))
-    (should (equal (parley-transcript-test--wait
-                    (lambda ()
-                      (let ((shown (parley-transcript-test--shown buffer)))
-                        (and (= 4 (length shown)) shown))))
-                   (list "● 1 tool call"
-                         "● Message to extended orc watch"
-                         "rebase now"
-                         "● 2 tool calls")))))
+  (pcase-dolist (`(,message . ,lines) '(("rebase now" "rebase now")
+                                        (" \n ")))
+    (parley-transcript-test--with-session
+        (list (json-serialize
+               `((type . "assistant")
+                 (message
+                  . ((role . "assistant")
+                     (content
+                      . [((type . "tool_use") (name . "Bash")
+                          (input . ((command . "ls"))))
+                         ((type . "tool_use") (name . "SendMessage")
+                          (input . ((to . "extended orc watch")
+                                    (message . ,message)
+                                    (recipient_kind . "name"))))
+                         ((type . "tool_use") (name . "Bash")
+                          (input . ((command . "pwd"))))
+                         ((type . "tool_use") (name . "Read")
+                          (input . ((file_path . "/x"))))]))))))
+      (let ((expected `("● 1 tool call" "● Message to extended orc watch"
+                        ,@lines "● 2 tool calls")))
+        (should (equal (parley-transcript-test--wait
+                        (lambda ()
+                          (let ((shown (parley-transcript-test--shown buffer)))
+                            (and (= (length expected) (length shown)) shown))))
+                       expected))))))
+
+(ert-deftest parley-transcript-test-renders-the-whole-body-of-a-message ()
+  "A message's body renders whole, a line the harness writes included.
+What the record's text holds outside the origin's `body' is the
+harness's, and none of it reaches the buffer.  What the body
+holds is what the other session said, even the line the harness
+writes over a message it delivers, which a session forwarding a
+message it received quotes.  Received while idle and mid-turn,
+that line shows once for each, under the line heading it."
+  (skip-unless (executable-find "jq"))
+  (let ((body (concat parley-transcript-test--peer-opening "\nrebase now"))
+        (from (concat "● Message from " parley-transcript-test--sender)))
+    (parley-transcript-test--with-session
+        (list (parley-transcript-test--received body)
+              (parley-transcript-test--received-mid-turn body))
+      (should (equal (parley-transcript-test--wait
+                      (lambda ()
+                        (let ((shown (parley-transcript-test--shown buffer)))
+                          (and (= 6 (length shown)) shown))))
+                     (list from parley-transcript-test--peer-opening "rebase now"
+                           from parley-transcript-test--peer-opening
+                           "rebase now"))))))
 
 (ert-deftest parley-transcript-test-heads-a-message-with-nothing-said-in-it ()
   "A message whose text is blank still renders its line, and still ends a run.
@@ -2063,7 +2097,8 @@ another session sent.  Delivered while idle or absorbed mid-turn
 it renders the empty string, so the run of calls around it goes
 on across it and no line says a message arrived.  The one from a
 typed subagent carries the type as its `name', where a session's
-name would stand, and renders nothing either."
+name would stand, and renders nothing either, delivered or
+absorbed."
   (skip-unless (executable-find "jq"))
   (let* ((report "## Audit\n\nThe guide is stale in three places.")
          (wrapped (concat "<agent-message from=\"aeb877616de729bfb\">\n"
@@ -2078,6 +2113,9 @@ name would stand, and renders nothing either."
               (parley-transcript-test--delivered
                (parley-transcript-test--handback-origin report "general-purpose")
                delivered)
+              (parley-transcript-test--queued
+               (parley-transcript-test--handback-origin report "general-purpose")
+               wrapped)
               (parley-transcript-test--tool-turn 3))
       (should (equal (parley-transcript-test--wait
                       (lambda ()
@@ -2086,7 +2124,7 @@ name would stand, and renders nothing either."
                      (list "● 5 tool calls")))
       (with-current-buffer buffer
         (dolist (absent (list "\n\n\n" "Audit" "stale" "agent-message"
-                              "Message from"))
+                              "general-purpose" "Message from"))
           (goto-char (point-min))
           (should-not (search-forward absent nil t)))))))
 
