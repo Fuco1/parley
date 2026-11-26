@@ -226,6 +226,95 @@ it as this attachment, and never as a `user' turn of its own."
                   "\"commandMode\":\"task-notification\"}}")
           (json-serialize text)))
 
+;; A message between two sessions, in the shapes a session on this
+;; machine wrote.  Everything the harness writes around the message --
+;; the socket it came over, the wrapper, the line over the wrapper and
+;; the copy beside a send -- is something the buffer shows none of.
+
+(defconst parley-transcript-test--sender "foreman /home/x/dev/orc"
+  "The name a session sending a message goes by: its own, then its directory.")
+
+(defconst parley-transcript-test--peer-opening
+  "Another Claude session sent a message:"
+  "The line the harness writes over a message it delivers to an idle session.")
+
+(defun parley-transcript-test--peer-origin (body)
+  "Return the `origin' a message saying BODY reaches its receiver under.
+From `parley-transcript-test--sender', over its socket, with the
+fields the harness writes beside the ones parley reads."
+  `((kind . "peer") (from . "uds:/run/user/1000/cc-socks/8381.sock")
+    (verifiedPeerPid . 8381) (name . ,parley-transcript-test--sender)
+    (fromMode . "prompting") (body . ,body) (verifiedLocal . t)))
+
+(defun parley-transcript-test--handback-origin (body &optional type)
+  "Return the `origin' a subagent's report BODY reaches its session under.
+A peer origin, carrying `handback' and the subagent's id where a
+session's socket would stand.  TYPE is the subagent's type, which
+a hand-back from a typed subagent carries as its `name'; without
+TYPE the origin has no `name' at all."
+  `((kind . "peer") (from . "aeb877616de729bfb")
+    (senderTaskId . "aeb877616de729bfb")
+    ,@(and type `((name . ,type)))
+    (body . ,body) (handback . t) (handbackReportText . ,body)))
+
+(defun parley-transcript-test--wrapped (body)
+  "Return BODY in the wrapper the harness puts around a message it delivers."
+  (concat "<cross-session-message from=\"uds:/run/user/1000/cc-socks/8381.sock\""
+          " from-name=\"" parley-transcript-test--sender
+          "\" from-mode=\"prompting\">\n" body "\n</cross-session-message>"))
+
+(defun parley-transcript-test--delivered (origin text)
+  "Return the `user' record a message under ORIGIN is delivered in while idle.
+Marked `isMeta', and its text is TEXT: the whole of what the
+harness writes around the message, which is not what the buffer
+shows."
+  (json-serialize
+   `((type . "user") (isMeta . t) (origin . ,origin)
+     (message . ((role . "user") (content . ,text))))))
+
+(defun parley-transcript-test--received (body)
+  "Return the `user' record a message saying BODY reaches an idle session in.
+The line over the wrapper, the wrapper, and the paragraph under
+it telling the agent how far to trust a peer."
+  (parley-transcript-test--delivered
+   (parley-transcript-test--peer-origin body)
+   (concat parley-transcript-test--peer-opening "\n"
+           (parley-transcript-test--wrapped body)
+           "\n\nThis came from another Claude session -- not typed by your"
+           " user.")))
+
+(defun parley-transcript-test--queued (origin text)
+  "Return the attachment a turn absorbs the message under ORIGIN as.
+A message that arrives mid-turn reaches the session as this, and
+never as a `user' record of its own.  TEXT is its prompt."
+  (json-serialize
+   `((type . "attachment")
+     (attachment . ((type . "queued_command") (prompt . ,text)
+                    (commandMode . "prompt") (origin . ,origin))))))
+
+(defun parley-transcript-test--received-mid-turn (body)
+  "Return the attachment a message saying BODY reaches a working session in."
+  (parley-transcript-test--queued (parley-transcript-test--peer-origin body)
+                                  (parley-transcript-test--wrapped body)))
+
+(defun parley-transcript-test--send (kind to message)
+  "Return the assistant record of a `SendMessage' call sending MESSAGE to TO.
+KIND is the `recipient_kind' the harness resolves TO to: `name'
+for another session and `agent' for one of the session's own
+subagents.  The `content' beside the message is the cut copy of
+it the harness writes, and is the payload here, so a copy that
+reached Emacs is one a test can find."
+  (json-serialize
+   `((type . "assistant")
+     (message
+      . ((role . "assistant")
+         (content . [((type . "tool_use") (id . "toolu_01")
+                      (name . "SendMessage")
+                      (input . ((to . ,to) (message . ,message)
+                                (type . "message") (recipient . ,to)
+                                (recipient_kind . ,kind)
+                                (content . ,parley-transcript-test--payload))))]))))))
+
 (defun parley-transcript-test--result-turn (content)
   "Return a transcript line for the `tool_result' turn answering in CONTENT.
 CONTENT is a string, or a list of the text blocks an answer in
@@ -561,6 +650,56 @@ transcript -- launched nothing and projects to nothing at all."
                                  "\"tools\":0,\"agents\":[\"a50ad8c674992fc1f\"]}")
                          "{\"ended\":[\"blyeiflqe\"]}"
                          "{\"ended\":[\"a50ad8c674992fc1f\"]}")))))
+
+(ert-deftest parley-transcript-test-projects-a-message-and-not-its-wrapper ()
+  "A message between two sessions crosses the pipe as what was said, alone.
+At the receiving end that is the origin's `body' and `name', from
+the `user' record and the attachment alike, and none of the
+wrapper, the socket or the paragraph the harness writes round it.
+At the sending end it is the call's `message' and `to', after
+the object for the rest of the message the call is in, which
+counts its other calls and not the send.  A send to a subagent
+is a call like any other and is only counted."
+  (skip-unless (executable-find "jq"))
+  (let* ((from (concat "\"from\":"
+                       (json-serialize parley-transcript-test--sender)))
+         (projected
+          (with-temp-buffer
+            (insert
+             (mapconcat
+              (lambda (line) (concat line "\n"))
+              (list (parley-transcript-test--received "idle")
+                    (parley-transcript-test--received-mid-turn "working")
+                    (json-serialize
+                     `((type . "assistant")
+                       (message
+                        . ((role . "assistant")
+                           (content
+                            . [((type . "text") (text . "Telling them."))
+                               ((type . "tool_use") (name . "SendMessage")
+                                (input . ((to . "extended orc watch")
+                                          (message . "rebase now")
+                                          (recipient_kind . "name"))))
+                               ((type . "tool_use") (name . "Bash")
+                                (input . ((command . "ls"))))])))))
+                    (parley-transcript-test--send
+                     "agent" "a02b55cf3006a3ef4" "look again"))
+              ""))
+            (call-process-region (point-min) (point-max) "jq" t t nil
+                                 "-M" "-c" parley-transcript--claude-projection)
+            (split-string (buffer-string) "\n" t))))
+    (should (equal projected
+                   (list (concat "{\"role\":\"assistant\",\"meta\":false,"
+                                 "\"text\":\"idle\"," from "}")
+                         (concat "{\"role\":\"assistant\",\"meta\":false,"
+                                 "\"text\":\"working\"," from "}")
+                         (concat "{\"role\":\"assistant\",\"meta\":false,"
+                                 "\"text\":\"Telling them.\",\"tools\":1}")
+                         (concat "{\"role\":\"assistant\",\"meta\":false,"
+                                 "\"text\":\"rebase now\","
+                                 "\"to\":\"extended orc watch\"}")
+                         (concat "{\"role\":\"assistant\",\"meta\":false,"
+                                 "\"text\":\"\",\"tools\":1}"))))))
 
 (ert-deftest parley-transcript-test-follows-the-file ()
   "A line appended after the history has arrived arrives too.
@@ -1688,6 +1827,225 @@ quoted and indexed as any turn of his is."
         (should (= 1 (length index)))
         (should (equal (parley-transcript-test--at buffer (car index))
                        quoted))))))
+
+(defconst parley-transcript-test--message
+  "**Merged.** Rebase onto `master`.\nThen run the checks."
+  "What one session says to another in these tests: markdown, on two lines.")
+
+(defun parley-transcript-test--message-shape (body)
+  "Return the shape BODY takes as an assistant turn's text, its newline and all."
+  (parley-transcript-test--shape
+   (concat (parley-transcript--fontify body) "\n")))
+
+(defun parley-transcript-test--markdown-p (buffer)
+  "Non-nil if BUFFER shows `parley-transcript-test--message' as markdown.
+Its bold word in the bold face, and the asterisks around it
+hidden: neither a quoted turn nor text left as written carries
+either."
+  (with-current-buffer buffer
+    (goto-char (point-min))
+    (and (search-forward "**Merged.**" nil t)
+         (eq 'markdown-markup
+             (get-text-property (match-beginning 0) 'invisible))
+         (memq 'markdown-bold-face
+               (ensure-list (get-text-property (+ 2 (match-beginning 0))
+                                               'font-lock-face))))))
+
+(ert-deftest parley-transcript-test-renders-a-message-received-while-idle ()
+  "A message another session sent to this one while idle is headed and shown.
+The harness delivers it as a `user' record it marks injected, and
+the peer origin on that record is what makes it a message.  It
+renders as a line in the renderer's face naming the session that
+sent it, then what that session said, fontified as an assistant
+turn is, since it is an agent's words and not the operator's.
+The line over the wrapper, the wrapper and the paragraph under it
+reach the buffer nowhere."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--received parley-transcript-test--message))
+    (should (equal (parley-transcript-test--wait
+                    (lambda ()
+                      (let ((shown (parley-transcript-test--shown buffer)))
+                        (and (= 3 (length shown)) shown))))
+                   (list (concat "● Message from " parley-transcript-test--sender)
+                         "**Merged.** Rebase onto `master`."
+                         "Then run the checks.")))
+    (should (equal (parley-transcript-test--shape
+                    (with-current-buffer buffer (buffer-string)))
+                   (cons (cons (concat "\n● Message from "
+                                       parley-transcript-test--sender "\n\n")
+                               'parley-tool-run)
+                         (parley-transcript-test--message-shape
+                          parley-transcript-test--message))))
+    (should (parley-transcript-test--markdown-p buffer))
+    (with-current-buffer buffer
+      (dolist (absent (list parley-transcript-test--peer-opening
+                            "cross-session-message" "cc-socks" "This came from"))
+        (goto-char (point-min))
+        (should-not (search-forward absent nil t))))))
+
+(ert-deftest parley-transcript-test-renders-a-message-received-mid-turn ()
+  "A message absorbed mid-turn renders as one delivered while idle does.
+The turn it arrived in absorbs it as an attachment carrying the
+origin an idle session's record carries, so it is headed and
+shown the same way.  It is something said, so it ends the run of
+calls it arrived in the middle of, and the calls after it start
+another."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--tool-turn 2)
+            (parley-transcript-test--received-mid-turn
+             parley-transcript-test--message)
+            (parley-transcript-test--tool-turn 1))
+    (should (equal (parley-transcript-test--wait
+                    (lambda ()
+                      (let ((shown (parley-transcript-test--shown buffer)))
+                        (and (= 5 (length shown)) shown))))
+                   (list "● 2 tool calls"
+                         (concat "● Message from " parley-transcript-test--sender)
+                         "**Merged.** Rebase onto `master`."
+                         "Then run the checks."
+                         "● 1 tool call")))
+    (should (equal (parley-transcript-test--shape
+                    (with-current-buffer buffer (buffer-string)))
+                   `((,(concat "\n● 2 tool calls\n\n● Message from "
+                               parley-transcript-test--sender "\n\n")
+                      . parley-tool-run)
+                     ,@(parley-transcript-test--message-shape
+                        parley-transcript-test--message)
+                     ("\n● 1 tool call\n" . parley-tool-run))))
+    (should (parley-transcript-test--markdown-p buffer))
+    (with-current-buffer buffer
+      (dolist (absent (list "cross-session-message" "cc-socks"))
+        (goto-char (point-min))
+        (should-not (search-forward absent nil t))))))
+
+(ert-deftest parley-transcript-test-renders-a-message-sent-to-another-session ()
+  "A `SendMessage' call to another session is headed and shown, and is no call.
+It renders as a line in the renderer's face naming the session
+the message went to, then what was said, fontified as an
+assistant turn is.  It is counted in no run: the run before it
+ends at its line and the calls after it start another.
+
+It comes the way a live session writes it, after the line of the
+run before it is already in the buffer, so that line is taken
+back and written again above the message.  The cut copy of the
+message the harness writes beside it reaches the buffer nowhere."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--tool-turn 2))
+    (should (parley-transcript-test--wait
+             (lambda () (equal (parley-transcript-test--shown buffer)
+                               (list "● 2 tool calls")))))
+    (parley-transcript-test--write
+     file (list (parley-transcript-test--send
+                 "name" "extended orc watch" parley-transcript-test--message)
+                (parley-transcript-test--tool-turn 3)))
+    (should (equal (parley-transcript-test--wait
+                    (lambda ()
+                      (let ((shown (parley-transcript-test--shown buffer)))
+                        (and (= 5 (length shown)) shown))))
+                   (list "● 2 tool calls"
+                         "● Message to extended orc watch"
+                         "**Merged.** Rebase onto `master`."
+                         "Then run the checks."
+                         "● 3 tool calls")))
+    (should (equal (parley-transcript-test--shape
+                    (with-current-buffer buffer (buffer-string)))
+                   `(("\n● 2 tool calls\n\n● Message to extended orc watch\n\n"
+                      . parley-tool-run)
+                     ,@(parley-transcript-test--message-shape
+                        parley-transcript-test--message)
+                     ("\n● 3 tool calls\n" . parley-tool-run))))
+    (should (parley-transcript-test--markdown-p buffer))
+    (with-current-buffer buffer
+      (goto-char (point-min))
+      (should-not (search-forward parley-transcript-test--payload nil t)))))
+
+(ert-deftest parley-transcript-test-shows-nothing-for-a-hand-back ()
+  "A subagent's report to its session renders nothing, peer origin though it has.
+It carries `handback', and that is what tells it from a message
+another session sent.  Delivered while idle or absorbed mid-turn
+it renders the empty string, so the run of calls around it goes
+on across it and no line says a message arrived.  The one from a
+typed subagent carries the type as its `name', where a session's
+name would stand, and renders nothing either."
+  (skip-unless (executable-find "jq"))
+  (let* ((report "## Audit\n\nThe guide is stale in three places.")
+         (wrapped (concat "<agent-message from=\"aeb877616de729bfb\">\n"
+                          "[Subagent hand-back] " report "\n</agent-message>"))
+         (delivered (concat parley-transcript-test--peer-opening "\n" wrapped)))
+    (parley-transcript-test--with-session
+        (list (parley-transcript-test--tool-turn 2)
+              (parley-transcript-test--delivered
+               (parley-transcript-test--handback-origin report) delivered)
+              (parley-transcript-test--queued
+               (parley-transcript-test--handback-origin report) wrapped)
+              (parley-transcript-test--delivered
+               (parley-transcript-test--handback-origin report "general-purpose")
+               delivered)
+              (parley-transcript-test--tool-turn 3))
+      (should (equal (parley-transcript-test--wait
+                      (lambda ()
+                        (let ((shown (parley-transcript-test--shown buffer)))
+                          (and (equal shown (list "● 5 tool calls")) shown))))
+                     (list "● 5 tool calls")))
+      (with-current-buffer buffer
+        (dolist (absent (list "\n\n\n" "Audit" "stale" "agent-message"
+                              "Message from"))
+          (goto-char (point-min))
+          (should-not (search-forward absent nil t)))))))
+
+(ert-deftest parley-transcript-test-counts-a-send-to-a-subagent-as-a-call ()
+  "A `SendMessage' call to one of the session's own subagents is one more call.
+Talking to a subagent is a step of the work, as launching one is,
+so the run it stands in goes on across it and counts it, and
+nothing it said reaches the buffer: two calls, the send, one
+call, and one line saying four."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--tool-turn 2)
+            (parley-transcript-test--send
+             "agent" "a02b55cf3006a3ef4" "look again at the diff")
+            (parley-transcript-test--tool-turn 1))
+    (should (equal (parley-transcript-test--wait
+                    (lambda ()
+                      (let ((shown (parley-transcript-test--shown buffer)))
+                        (and (equal shown (list "● 4 tool calls")) shown))))
+                   (list "● 4 tool calls")))
+    (with-current-buffer buffer
+      (dolist (absent (list "look again" "Message to" "a02b55cf3006a3ef4"))
+        (goto-char (point-min))
+        (should-not (search-forward absent nil t))))))
+
+(ert-deftest parley-transcript-test-quotes-a-turn-that-quotes-a-message ()
+  "A turn of the operator's quoting a message's wrapper is his own words.
+What makes a record a message is the origin the harness writes on
+it and not the text, so a turn of his that carries the wrapper is
+quoted whole, tags and all, and indexed under its first line.
+Twice: the wrapper opening the turn, where the harness puts it,
+and under a line of his."
+  (skip-unless (executable-find "jq"))
+  (let ((first (parley-transcript-test--wrapped "is this how it arrives"))
+        (second (concat "why is this here\n"
+                        (parley-transcript-test--wrapped "hi"))))
+    (parley-transcript-test--with-session
+        (list (parley-transcript-test--prompt first)
+              (parley-transcript-test--prompt second))
+      (should (equal (parley-transcript-test--wait
+                      (lambda ()
+                        (let ((shown (parley-transcript-test--shown buffer)))
+                          (and (= 7 (length shown)) shown))))
+                     (mapcar (lambda (line) (concat "❯ " line))
+                             (split-string (concat first "\n" second) "\n"))))
+      (with-current-buffer buffer
+        (goto-char (point-min))
+        (should-not (search-forward "● " nil t)))
+      (should (equal (mapcar (lambda (entry)
+                               (parley-transcript-test--at buffer entry))
+                             (parley-transcript-test--index buffer))
+                     (list (concat "❯ " (car (split-string first "\n")))
+                           "❯ why is this here"))))))
 
 (ert-deftest parley-transcript-test-quotes-a-codex-user-turn ()
   "A Codex user message is the operator's turn, quoted and indexed.
@@ -4855,6 +5213,32 @@ table does not hold."
         (should-not (string-search parley-transcript-test--table
                                    (parley-transcript-test--text buffer)))))))
 
+(ert-deftest parley-transcript-test-draws-a-table-a-message-carries ()
+  "A table in a message between two sessions is drawn as an agent's is.
+What was said is rendered as an assistant turn's text is, its
+tables with it, at the receiving end and at the sending one.
+Where a table is is an offset into what the render pass returned,
+and the line heading a message stands in front of what was said,
+so a pass that forgot to count that line would lay the overlay
+over the wrong text."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--received
+             (concat "Here:\n\n" parley-transcript-test--table))
+            (parley-transcript-test--send
+             "name" "extended orc watch"
+             (concat "And here:\n\n" parley-transcript-test--table)))
+    (let ((overlays (parley-transcript-test--wait
+                     (lambda ()
+                       (let ((found (parley-transcript-test--tables buffer)))
+                         (and (= 2 (length found)) found))))))
+      (should (equal (mapcar #'parley-transcript-test--source overlays)
+                     (list parley-transcript-test--table
+                           parley-transcript-test--table)))
+      (dolist (form (mapcar #'parley-transcript-test--form overlays))
+        (should (= 1 (length (seq-uniq
+                              (parley-transcript-test--boundaries form)))))))))
+
 (ert-deftest parley-transcript-test-draws-a-table-that-needs-no-aligning ()
   "A table the agent lined up himself is drawn like every other one.
 
@@ -6193,6 +6577,37 @@ typed, and the summary is the harness's."
                             "❯ go on")))))
     (should (equal (mapcar #'car (parley-transcript-test--index buffer))
                    (list "line the tables up" "go on")))))
+
+(ert-deftest parley-transcript-test-indexes-no-message-between-sessions ()
+  "A message between two sessions takes no imenu entry, at either end.
+Neither is a prompt the operator typed: one is another session's
+words and the other this session's agent's.  One received while
+idle, one absorbed mid-turn and one sent all reach the buffer
+under their line, and the index holds only the two prompts around
+them, the entry for the one under them pointing at it."
+  (skip-unless (executable-find "jq"))
+  (parley-transcript-test--with-session
+      (list (parley-transcript-test--user-turn "ask the foreman")
+            (parley-transcript-test--received "idle")
+            (parley-transcript-test--received-mid-turn "working")
+            (parley-transcript-test--send "name" "extended orc watch" "sent")
+            (parley-transcript-test--user-turn "and now"))
+    (should (equal (parley-transcript-test--wait
+                    (lambda ()
+                      (let ((shown (parley-transcript-test--shown buffer)))
+                        (and (= 8 (length shown)) shown))))
+                   (list "❯ ask the foreman"
+                         (concat "● Message from " parley-transcript-test--sender)
+                         "idle"
+                         (concat "● Message from " parley-transcript-test--sender)
+                         "working"
+                         "● Message to extended orc watch"
+                         "sent"
+                         "❯ and now")))
+    (let ((index (parley-transcript-test--index buffer)))
+      (should (equal (mapcar #'car index) (list "ask the foreman" "and now")))
+      (should (equal (parley-transcript-test--at buffer (cadr index))
+                     "❯ and now")))))
 
 (ert-deftest parley-transcript-test-labels-an-entry-with-the-first-line ()
   "An entry is labelled with the first line of its prompt, truncated.

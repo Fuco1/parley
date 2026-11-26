@@ -72,35 +72,52 @@
    "  else [.[] | select(.type == \"text\") | .text] | join(\"\\n\") end;"
    " def ended: if startswith(\"<task-notification>\")"
    "  then [scan(\"<task-id>([^<]+)</task-id>\")[0]] else [] end;"
+   " def peer: .kind == \"peer\" and .handback != true"
+   "  and (.name | type) == \"string\" and (.body | type) == \"string\";"
+   " def received: {role: \"assistant\", meta: false, text: .body, from: .name};"
+   " def sent: .type == \"tool_use\" and .name == \"SendMessage\""
+   "  and .input.recipient_kind == \"name\""
+   "  and (.input.to | type) == \"string\""
+   "  and (.input.message | type) == \"string\";"
    " if .type == \"user\" and .isCompactSummary == true then"
    "   {role: .type, meta: true, compacted: true}"
+   " elif .type == \"user\" and .isMeta == true and (.origin | peer) then"
+   "   .origin | received"
    " elif .type == \"user\" or .type == \"assistant\" then"
    "   (.message.content // \"\") as $content"
-   "   | [$content | arrays | .[] | select(.type == \"tool_result\")"
-   "      | .content // \"\" | joined] as $results"
-   "   | { role: .type,"
-   "       meta: (.isMeta == true),"
-   "       text: ($content | joined),"
-   "       tools: ($content | if type == \"array\""
-   "                          then [.[] | select(.type == \"tool_use\")] | length"
-   "                          else 0 end),"
-   "       shells: [$results[] | select(startswith(\"Command \"))"
-   "                | capture(\"\\\\A.*background.*?ID: (?<id>[0-9a-z]+)\").id],"
-   "       agents: [$results[] | select(startswith(\"Async agent launched\"))"
-   "                | capture(\"agentId: (?<id>[0-9a-z]+)\").id] }"
-   "   | .ended = (if .role == \"user\" then .text | ended else [] end)"
-   "   | select(.text != \"\" or .tools > 0 or .shells != [] or .agents != [])"
-   "   | del(.[] | select(. == []))"
+   "   | ([$content | arrays | .[] | select(.type == \"tool_result\")"
+   "       | .content // \"\" | joined] as $results"
+   "      | { role: .type,"
+   "          meta: (.isMeta == true),"
+   "          text: ($content | joined),"
+   "          tools: ($content | if type == \"array\""
+   "                             then [.[] | select(.type == \"tool_use\""
+   "                                                and (sent | not))]"
+   "                                  | length"
+   "                             else 0 end),"
+   "          shells: [$results[] | select(startswith(\"Command \"))"
+   "                   | capture(\"\\\\A.*background.*?ID: (?<id>[0-9a-z]+)\").id],"
+   "          agents: [$results[] | select(startswith(\"Async agent launched\"))"
+   "                   | capture(\"agentId: (?<id>[0-9a-z]+)\").id] }"
+   "      | .ended = (if .role == \"user\" then .text | ended else [] end)"
+   "      | select(.text != \"\" or .tools > 0 or .shells != [] or .agents != [])"
+   "      | del(.[] | select(. == []))),"
+   "     ($content | arrays | .[] | select(sent)"
+   "      | {role: \"assistant\", meta: false, text: .input.message,"
+   "         to: .input.to})"
    " elif .type == \"queue-operation\" and .operation == \"enqueue\" then"
    "   {ended: (.content | strings | ended)} | select(.ended != [])"
    " elif .type == \"attachment\" and .attachment.type == \"queued_command\" then"
-   "   {ended: (.attachment.prompt | strings | ended)} | select(.ended != [])"
+   "   if .attachment.origin | peer then .attachment.origin | received"
+   "   else {ended: (.attachment.prompt | strings | ended)}"
+   "        | select(.ended != []) end"
    " else empty end")
   "The jq program every line of a Claude Code transcript is passed through.
 
 It emits what parley renders and no more: the role, whether the
-harness injected the turn, the text and how many tool calls the
-message made.  A tool result never reaches Emacs, because the
+harness injected the turn, the text, how many tool calls the
+message made and the session a message between two sessions came
+from or went to.  A tool result never reaches Emacs, because the
 object is built from scratch rather than pruned -- the payload
 lives in a `tool_result' block and in a top-level
 `toolUseResult' field, and neither is read.
@@ -144,6 +161,28 @@ the summary is addressed to the agent and renders to one line
 saying the conversation was compacted, so none of it is worth the
 pipe.  The field and not the text, because the sentence a summary
 opens with is one the operator can quote in a turn of his own.
+
+A message between two sessions is emitted at both ends as an
+assistant turn saying it, with `from' or `to' naming the other
+session: what is said is an agent's words, and the render pass
+heads them with a line saying which session they came from or
+went to.  The receiving end is an `origin' whose `kind' is `peer'
+and which has a `name', on the `user' record the harness marks
+or on the `queued_command' attachment a turn absorbs the message
+as, and the message is its `body', without the wrapper the
+record's own text puts around it.  A hand-back carries `handback'
+and is a subagent's report to the session that launched it, so
+it takes the path every other injection takes -- whether or not
+it names the subagent's type.  The sending end is a `SendMessage'
+call whose `recipient_kind' is `name', emitted after the object
+for the record the call is in and counted in none of its `tools';
+one addressed to the session's own subagent stays a tool call
+like any other.  Its result is not read, so a send that failed
+is emitted as sent.
+Each field the buffer shows has to be a string, and a record
+whose field is not stays on the path it would take as no message.
+Fields and not the text decide all of this, because the operator
+can quote a `<cross-session-message>' in a turn of his own.
 
 A message that renders to nothing is dropped rather than emitted
 empty, which is what becomes of a `tool_result' turn and of an
@@ -284,7 +323,8 @@ cannot come out looking different.")
   "Face for a line the renderer wrote rather than anyone in the conversation.
 The one line each of these collapses to: a run of tool calls, a
 skill load, a task notification carrying a summary, and a
-compaction summary."
+compaction summary.  And the line heading a message between two
+sessions, which says which session it came from or went to."
   :group 'parley)
 
 (defface parley-bash-output '((t :inherit fixed-pitch))
@@ -589,6 +629,18 @@ of them there were.  The pane is still there for anyone who wants
 to watch the work."
   (parley-transcript--renderer-line
    (format "%d tool call%s" count (if (= count 1) "" "s"))))
+
+(defun parley-transcript--message-line (record)
+  "Return the renderer line heading RECORD, nil if RECORD is no message.
+A message between two sessions is a record carrying `from', the
+session it came from, or `to', the session it went to, and the
+text under the line is what was said in it.  Under no line it
+would read as this session's agent answering the operator, which
+it is at neither end, so the line says whose it is first."
+  (let ((from (alist-get 'from record))
+        (to (alist-get 'to record)))
+    (cond (from (parley-transcript--renderer-line (concat "Message from " from)))
+          (to (parley-transcript--renderer-line (concat "Message to " to))))))
 
 (defconst parley-transcript--skill-base-rx
   "\\`Base directory for this skill: \\(.*\\)"
@@ -1043,6 +1095,13 @@ inserted and then rewritten in place."
                 (push (parley-transcript--tool-run run) blocks)
                 (setq offset (+ offset (length (car blocks))))
                 (setq run 0))
+              ;; A message between two sessions is headed by its own
+              ;; block, so what it said is offset past it as a turn
+              ;; is past the run line above.
+              (let ((heading (parley-transcript--message-line record)))
+                (when heading
+                  (push heading blocks)
+                  (setq offset (+ offset (length heading)))))
               ;; A prompt is an imenu entry, and here is where its
               ;; position is known: one character into the block it is
               ;; about to be, past the blank line every block opens
