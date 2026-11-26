@@ -606,6 +606,9 @@ and a launch arriving after it starts nothing.
 @strong{A message that says nothing and carries no id is dropped rather
 than emitted empty}, which is what becomes of every other
 @code{tool_result} turn and of an assistant turn that was only thinking.
+A message between two sessions is the exception: it is emitted, and its
+heading rendered, even when its body is blank, because the heading is
+what says a message passed between them.
 
 @strong{jq block buffers a pipe}, and a live session whose output waits
 for a buffer to fill looks frozen.  Which flags hold that off, and what
@@ -763,7 +766,8 @@ command's does; an automatic one leaves nothing else, so the line is the
 only sign it happened.
 
 @strong{Every other injection renders nothing at all}, except what a
-@code{!} command printed, which the section below shows as written.  A
+@code{!} command printed, which the section below shows as written, and a
+message another session sent, which the section after it shows.  A
 constant line saying an injection happened carries no information, and
 the caveat and the command expansion each stand under a turn of the
 operator's that already says what he did.  Rendering nothing is the empty string a turn
@@ -890,6 +894,58 @@ So are the three tags a Codex rollout's injected context opens with,
 @code{# AGENTS.md instructions}, which its projection matches: a
 @code{user} message opening with one of them at its first character is
 Codex's, and one carrying it anywhere else is the operator's turn.
+
+@subsection A message between two sessions renders in both buffers
+
+A session can message another session running on this machine, and each
+buffer has to make sense on its own, so the message renders at both
+ends.  @strong{In the receiver's buffer it is the line @samp{● Message
+from NAME} with the message under it, and in the sender's the line
+@samp{● Message to NAME} with the message under it.}  The line is the
+renderer's, in the face every line of its own is in, and the message is
+an agent's words, fontified as an assistant turn is, tables and all.  So
+the projection emits each end as an assistant turn carrying the other
+session's name, and the render pass writes the line in front of what
+was said and gives that the path every agent's words take.
+
+@strong{Fields identify a message, and its text never does.}  The
+receiving end is an @code{origin} whose @code{kind} is @code{peer} and
+which has a @code{name}: that name is the sending session's name and
+directory, and the message is the origin's @code{body}, without the
+@code{<cross-session-message>} wrapper and the line over it that the
+record's own text holds.  The sending end is a @code{tool_use} named
+@code{SendMessage} whose @code{input.recipient_kind} is @code{name}: the
+line names its @code{input.to}, and the message is its
+@code{input.message}.  A turn of the operator's that quotes
+@code{<cross-session-message} is his own words, and is quoted and
+indexed as any turn of his is.
+
+@strong{The receiving end is read from both records a message arrives
+in.}  One that arrives while the session is idle is a @code{user} record
+marked @code{isMeta}.  One that arrives mid-turn is absorbed into the
+turn as a @code{queued_command} attachment and never becomes a
+@code{user} record, as a task notification absorbed mid-turn does not.
+The origin is on both, and the harness writes a message as one of them,
+so each message renders once.
+
+@strong{A subagent's hand-back is a peer origin as well, and renders
+nothing.}  It is the report a subagent makes to the session that
+launched it, and the subagent is one of that session's own calls, so
+the report is that call's payload, for the agent to answer in its next
+turn.  @code{handback} is what tells it apart, and not a missing
+@code{name}: a hand-back from a typed subagent carries its type there.
+A send to one of the session's own subagents, whose
+@code{recipient_kind} is @code{agent}, is a step of the same work, and
+stays one of the calls in its run.
+
+@strong{A send to another session is no tool call.}  It is counted in
+no run, and the run before it ends at its line as a run ends at anything
+said.  @strong{It renders as sent whether or not it arrived}: the
+projection takes nothing out of a tool result beyond the id of a task it
+launched, so the send's @code{tool_result} is not read.
+
+@strong{Neither end is a prompt the operator typed, so neither takes an
+imenu entry.}
 
 @subsection Fontification happens in another buffer, twice over
 
@@ -1298,7 +1354,8 @@ still there for anyone who wants to watch the work.
 @strong{A @code{●} heads every line the renderer wrote rather than anyone
 in the conversation}, whether a run of tool calls, a skill load, a task
 notification carrying a summary or a compaction summary collapsed to it,
-and they stand in one face — so a line the renderer is telling the operator
+or the line heading a message between two sessions, and they stand in
+one face — so a line the renderer is telling the operator
 something on cannot be read as one an agent typed.
 
 @strong{A line is as tall as the face of the newline ending it}, and not
