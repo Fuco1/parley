@@ -516,8 +516,12 @@ to its record with @code{assoc}, so two sessions drawing one row
 (@pxref{Discovery}) would be one candidate resolving to the first of
 them: a buffer showing one conversation and typing into the other one's
 pane.  The row carries nothing that tells them apart, so the reader
-numbers the second the way a buffer name is made unique.  A sallet
-candidate carries its record and needs no number.
+numbers the second the way a buffer name is made unique: the row
+followed directly by @code{<2>}, with nothing between them.  That is the
+rule a transcript's index numbers a repeated prompt by
+(@pxref{Transcript}), and one function in @file{parley.el} numbers both,
+because a rule kept twice is two rules the moment one copy is edited.  A
+sallet candidate carries its record and needs no number.
 
 @strong{A Codex row is marked @code{[CX]} after its status}, where a
 session with no pane is marked @code{[RO]}.  The reader lists every

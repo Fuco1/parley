@@ -831,6 +831,56 @@ that reads a status when it can."
       (should (eq (parley-session-status session) 'working)))))
 
 
+;;; Telling a repeated name apart
+
+(ert-deftest parley-test-numbers-a-repeat-as-a-buffer-name-is ()
+  "A repeated name is numbered the way Emacs makes a buffer name unique.
+The first `foo' keeps its name, the second is `foo<2>' with no
+space between, and a name that is itself `foo<2>' collides with
+that and becomes `foo<2><2>' rather than being left bare.  The
+last `foo' takes `<3>', the smallest number still free.
+
+`generate-new-buffer-name' is asked as well as quoted: four
+buffers made under the same names in the same order take the same
+four names, so the rule is Emacs's and not one that agrees with
+it on these four."
+  (let ((names '("foo" "foo" "foo<2>" "foo"))
+        (buffers nil)
+        (emacs nil))
+    (unwind-protect
+        (setq emacs (mapcar (lambda (name)
+                              (let ((buffer (generate-new-buffer name)))
+                                (push buffer buffers)
+                                (buffer-name buffer)))
+                            names))
+      (mapc #'kill-buffer buffers))
+    (should (equal (parley-number-repeats names)
+                   '("foo" "foo<2>" "foo<2><2>" "foo<3>")))
+    (should (equal (parley-number-repeats names) emacs))))
+
+(ert-deftest parley-test-numbers-a-repeat-behind-the-shortened-name ()
+  "A shortening is handed the name and its suffix, and the suffix goes on after.
+The label checked against the earlier ones is the whole of it,
+shortened name and suffix together: `abd' shortened for `<2>' is
+`a<2>', which the second `abc' already took, so it is `a<3>'.
+A name no earlier label uses is never shortened.
+
+The third `abc' starts from the `<2>' the second took and not
+from the beginning again, which is what the calls show: it asks
+for `<3>', finds `a<3>' taken, and takes `<4>', and is never
+handed `<2>' a second time."
+  (let ((calls nil))
+    (should (equal (parley-number-repeats
+                    '("abc" "abd" "abc" "abd" "abc")
+                    (lambda (name suffix)
+                      (push (list name suffix) calls)
+                      (substring name 0 (- 4 (length suffix)))))
+                   '("abc" "abd" "a<2>" "a<3>" "a<4>")))
+    (should (equal (nreverse calls)
+                   '(("abc" "<2>") ("abd" "<2>") ("abd" "<3>")
+                     ("abc" "<3>") ("abc" "<4>"))))))
+
+
 ;;; Listing a session, and reading one
 
 (ert-deftest parley-test-lists-waiting-first-then-idle-then-busy ()
@@ -1197,8 +1247,9 @@ status and a window; so do two in panes of two tmux sessions at
 the same window and pane index, the tmux session being no column
 of the row.  Two background agents named after one prompt share a
 name and a status and have no pane.  Each pair here is offered as
-two candidates, and picking either returns that session's own
-record and not the other's."
+two candidates, the second being the row followed directly by
+`<2>', and picking either returns that session's own record and
+not the other's."
   (let ((parley--pane-locations '(("%61" . "orc-orc-b3743fe3:3.1")
                                   ("%72" . "home:3.1"))))
     (dolist (pair (list (list (list :pid 11 :name "orc-w1" :status "idle"
@@ -1229,6 +1280,7 @@ record and not the other's."
                      (car offered))))
           (parley-read-session))
         (should (= (length (delete-dups (copy-sequence offered))) 2))
+        (should (equal (cadr offered) (concat (car offered) "<2>")))
         (dolist (picked (list 0 1))
           (cl-letf (((symbol-function 'parley-sessions) (lambda () (copy-sequence pair)))
                     ((symbol-function 'completing-read)

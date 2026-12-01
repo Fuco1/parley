@@ -7035,7 +7035,7 @@ nothing else, and the closing bracket is still on it.
 
 A limit narrower than the number is past what the numbering can
 hold -- imenu cuts the number itself there, which
-`parley-transcript--index-numbered' says -- and what is left to
+`parley-transcript--index-shortened' says -- and what is left to
 ask of it is that it come back: the eleven are all entries, and
 the search for a free number ends rather than going round after
 one it can never take.

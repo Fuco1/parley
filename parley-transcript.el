@@ -2039,39 +2039,41 @@ that function nothing left to do."
            (parley-transcript--index-truncate line imenu-max-item-length))
           (t line))))
 
-(defun parley-transcript--index-numbered (label n)
-  "Return LABEL with `<N>' on the end, short enough for imenu to keep whole.
+(defun parley-transcript--index-shortened (label suffix)
+  "Return as much of LABEL as leaves room for SUFFIX inside imenu's limit.
 
-`imenu--truncate-items' cuts a label to `imenu-max-item-length'
-with `substring', and it does so after
-`imenu-create-index-function' has returned -- so a suffix hung
-off a label already that long would be cut straight back off, and
-the two entries it is there to tell apart would be under one name
-again.  The label gives up the characters the suffix needs
-instead, counted the way imenu counts them -- which is what
-`parley-transcript--index-truncate' is for.  What comes back is
-inside the limit already, so imenu leaves it alone.
+The shortening `parley-number-repeats' is handed for the index:
+it hangs SUFFIX, the `<N>' that tells two entries of one label
+apart, off what this returns.  `imenu--truncate-items' cuts a
+label to `imenu-max-item-length' with `substring', and it does so
+after `imenu-create-index-function' has returned -- so a suffix
+hung off a label already that long would be cut straight back
+off, and the two entries it is there to tell apart would be under
+one name again.  The label gives up the characters the suffix
+needs instead, counted the way imenu counts them -- which is what
+`parley-transcript--index-truncate' is for.  What comes back with
+the suffix on it is inside the limit already, so imenu leaves it
+alone.
 
-All of them, when the suffix needs the whole of the limit: a
+Nothing at all, when the suffix needs the whole of the limit: a
 label that kept so much as its first character there would lose
 the suffix in exchange, which is the one part of the name that
 tells the two entries apart.  The number alone is what is left,
 and it is still a name no other entry has.
 
 A limit narrower than the number itself is where that stops, and
-it is a limit too short to name anything by: the suffix is
-returned whole, `imenu--truncate-items' cuts the number, and two
+it is a limit too short to name anything by: the suffix is still
+hung on whole, `imenu--truncate-items' cuts the number, and two
 prompts numbered far enough apart can come back under one name
 again -- at a limit of 3, `<100>' is cut to `<10' and lands on
-the tenth.  Cutting it here instead would hand the entry a number
-that is not its own, which is no better and no longer a number."
-  (let* ((suffix (format "<%d>" n))
-         (room (and (numberp imenu-max-item-length)
-                    (- imenu-max-item-length (length suffix)))))
-    (concat (cond ((null room) label)
-                  ((<= room 0) "")
-                  (t (parley-transcript--index-truncate label room)))
-            suffix)))
+the tenth.  Cutting the suffix instead would hand the entry a
+number that is not its own, which is no better and no longer a
+number."
+  (let ((room (and (numberp imenu-max-item-length)
+                   (- imenu-max-item-length (length suffix)))))
+    (cond ((null room) label)
+          ((<= room 0) "")
+          (t (parley-transcript--index-truncate label room)))))
 
 (defun parley-transcript--index-prompt (text position)
   "Record the prompt TEXT, whose quote begins at POSITION, in the imenu index.
@@ -2142,6 +2144,12 @@ because those are what the operator is choosing between: how many
 messages came before a prompt is no more help in telling two of
 them apart than it was in naming one.
 
+`parley-number-repeats' does the numbering, as it does for the
+rows of `parley-read-session', so the operator has one rule to
+learn and not two.  What is the index's own is the length:
+`parley-transcript--index-shortened' keeps a numbered label
+inside `imenu-max-item-length'.
+
 One pass over the prompts in buffer order, which is also all
 `generate-new-buffer-name' takes: a prompt whose own first line
 is `foo<2>' collides with the `foo<2>' an earlier duplicate of
@@ -2150,27 +2158,11 @@ name would be."
   (setq parley-transcript--index
         (seq-filter (lambda (entry) (< (nth 1 entry) (nth 2 entry)))
                     parley-transcript--index))
-  ;; Two tables and not a walk over the list being built, because
-  ;; this runs on every `M-x imenu' -- `imenu-auto-rescan' is on in
-  ;; this buffer -- and the conversation it is here for is the one
-  ;; with hundreds of prompts in it.  `names' answers what `assoc'
-  ;; over that list would, without the walk per prompt that would
-  ;; make the pass quadratic in the prompts.  `counts' holds the number the
-  ;; last prompt of a label took, so the next of them builds one
-  ;; candidate instead of every candidate from 2 up, which is
-  ;; quadratic again in the prompts under one label.
-  (let ((index nil)
-        (names (make-hash-table :test 'equal))
-        (counts (make-hash-table :test 'equal)))
-    (dolist (entry (reverse parley-transcript--index) (nreverse index))
-      (let ((label (car entry))
-            (n (gethash (car entry) counts 1)))
-        (while (gethash label names)
-          (setq n (1+ n))
-          (setq label (parley-transcript--index-numbered (car entry) n)))
-        (puthash (car entry) n counts)
-        (puthash label t names)
-        (push (cons label (nth 1 entry)) index)))))
+  (let ((entries (reverse parley-transcript--index)))
+    (seq-mapn (lambda (label entry) (cons label (nth 1 entry)))
+              (parley-number-repeats (mapcar #'car entries)
+                                     #'parley-transcript--index-shortened)
+              entries)))
 
 (defun parley-transcript-next-prompt (n)
   "Move point to the start of the Nth prompt after it.
