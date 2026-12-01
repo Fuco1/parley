@@ -225,9 +225,8 @@ idle session has finished and will read what is typed at it next, a
 waiting one has stopped and cannot go on until the operator answers it.
 Collapsing the two would draw the state that most needs him as the state that needs
 nothing from him.  A waiting session's file carries a @code{waitingFor}
-as well, and the one observed on this machine reads @code{input needed};
-one sample is no vocabulary, so that field is not read and the state is
-the whole of what is held.
+as well, whose values are written down nowhere, so that field is not
+read and the state is the whole of what is held.
 
 @strong{Unknown is never working.}  A status parley does not know, a file
 that is not there, a file whose @code{sessionId} is not the one being
@@ -243,9 +242,7 @@ being reused and the next session in it being a different conversation.
 And the @code{procStart} has to equal the start time @file{/proc} reports
 for that pid — field 22 of @file{/proc/<pid>/stat} — because
 @file{/proc/<pid>} existing on its own reads @code{busy} forever the
-moment an unrelated process inherits the pid.  A stale file is not
-hypothetical: a session with no process left sat on disk saying
-@code{idle}.
+moment an unrelated process inherits the pid.
 
 @subsection A Codex session's status is read from its pane title
 
@@ -281,9 +278,8 @@ comparisons above make anyway.
 @subsection A tick, and no watch
 
 @strong{The file carries no heartbeat.}  It is written in place when a
-session changes what it is doing and not otherwise: under
-@command{inotifywait} a write is an @code{OPEN}/@code{MODIFY}/@code{CLOSE_WRITE}
-on the file itself, with no create, no rename and no replacement.  A
+session changes what it is doing and not otherwise, with no create, no
+rename and no replacement.  A
 session stays at @code{busy} while its transcript goes on being appended
 to, however old the @code{statusUpdatedAt} in its file.  @strong{So the
 file is what a session says about itself until it says otherwise}, and a
