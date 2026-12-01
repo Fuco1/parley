@@ -290,9 +290,11 @@ file is what a session says about itself until it says otherwise}, and a
 reader of it is never behind the session by more than its own interval.
 
 @strong{Nothing but a buffer someone is looking at consumes a status.}
-The switcher is current by construction — @code{parley-sessions} runs
-@code{claude agents --json} on every invocation and every row is built
-from what it returned — and nothing else in the package reads one.  So
+The switcher is current by construction — @code{parley-sessions} lists
+the sessions afresh on every invocation, Claude Code's from
+@code{claude agents --json} and Codex's from the processes and the tmux
+pane titles, and every row is built from what it returned — and nothing
+else in the package reads one.  So
 what a file watch would buy over a tick is the status of a buffer no
 window is showing, which is worth nothing to anybody.  The record a
 buffer is opened with carries the status its session reported when the
