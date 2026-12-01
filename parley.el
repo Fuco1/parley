@@ -278,7 +278,7 @@ the SESSION:WINDOW.PANE that `parley--pane-location' resolves the
 record's `:pane' to and a space.  A session outside tmux, or one
 whose pane tmux no longer reports, is tagged by its id alone.  The
 pane id itself is never in the tag, so a `%' in one is the tmux
-session name's own -- see `parley--tmux-pane-locations'.
+session name's own -- see `parley--tmux-panes'.
 
 A name is not enough: two sessions in sibling worktrees come back
 under one, and a background agent is named after its prompt.  The
