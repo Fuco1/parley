@@ -40,13 +40,19 @@
 # is what turns it into an exit code.  The loop notes a failure and goes on, so
 # one bad file does not hide the next one's errors, and exits non-zero when it
 # noted any.
+#
+# `find` hands the names to that loop as arguments, through `-exec ... {} +`,
+# and not as text for the shell to split, so a name with a space in it reaches
+# emacs whole.  The exit status is `find`'s, which is non-zero when a loop
+# failed and when the walk itself did, so a directory it could not read is a
+# failure and not a tree with fewer files in it.
 
 [repo]
 target = "master"
 
 [checks.compile]
 commands = [
-  '''find . -name '*.elc' -delete || exit 1; failed=0; for f in $(find . -name '*.el'); do emacs -Q --batch -L . -L "$HOME/.emacs.d/straight/build/markdown-mode" -l bytecomp --eval '(let ((byte-compile-error-on-warn t)) (unless (byte-compile-file (pop command-line-args-left)) (kill-emacs 1)))' "$f" || failed=1; done; exit $failed''',
+  '''find . -name '*.elc' -delete && find . -name '*.el' -exec sh -c 'failed=0; for f; do emacs -Q --batch -L . -L "$HOME/.emacs.d/straight/build/markdown-mode" -l bytecomp --eval "(let ((byte-compile-error-on-warn t)) (unless (byte-compile-file (pop command-line-args-left)) (kill-emacs 1)))" "$f" || failed=1; done; exit $failed' sh {} +''',
 ]
 
 # The tests run with sallet loaded, and the compile above runs without it.  The
