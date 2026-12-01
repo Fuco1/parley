@@ -9,34 +9,54 @@
 # and parley requires markdown-mode. It is a path rather than a fetch on purpose:
 # a check that installed a package would need the network to go green.
 #
-# `-l bytecomp` comes before the second `--eval` and has to. `--eval` evaluates
+# `-l bytecomp` comes before the `--eval` and has to. `--eval` evaluates
 # lexically, so a `let` over `byte-compile-error-on-warn` before anything has
 # defined it binds a LEXICAL variable -- and the `defcustom` that runs when
 # `byte-compile-file` then pulls bytecomp in refuses to redefine one as dynamic.
 # The compiler never runs and emacs exits 255.
 #
-# The first `--eval` deletes every `.elc` under the tree, and it has to run
-# before anything is compiled.  `require` loads a `.elc` in preference to a
-# newer `.el`, every file here requires another of parley's, and a worktree
-# keeps its bytecode between runs -- so with the old `.elc` in place each file
-# compiles against the previous run's source.  A definition added to parley.el
-# then fails the run that adds it, and one removed from it passes that run and
-# fails the next.  It deletes rather than setting `load-prefer-newer`, which
-# trusts an mtime, and rather than compiling in dependency order, which the glob
-# does not give and a written list would need an edit here for every new file.
+# The first `find` deletes every `.elc` under the tree, once and before any
+# emacs starts.  `require` loads a `.elc` in preference to a newer `.el`, every
+# file here requires another of parley's, and a worktree keeps its bytecode
+# between runs -- so with the old `.elc` in place each file compiles against
+# the previous run's source.  A definition added to parley.el then fails the
+# run that adds it, and one removed from it passes that run and fails the next.
+# It deletes rather than setting `load-prefer-newer`, which trusts an mtime, and
+# rather than compiling in dependency order, which the glob does not give and a
+# written list would need an edit here for every new file.  A `.elc` written
+# later in the same run is from the current source, so the one deletion is all
+# the run needs.
+#
+# Each file compiles in an emacs of its own.  In one session, a file whose
+# source another file's `require` has already loaded compiles against every
+# definition that load made: a function that reads a variable the file defines
+# only further down compiles clean there and fails compiled alone.  Whether the
+# check caught it would then turn on the order `find` lists the files in, which
+# nothing fixes.  A process per file holds only what that file loads itself.
 #
 # `byte-compile-file` does not signal when a file fails to compile: it prints
-# the error and returns nil. Under a bare `mapc` that is a pass -- emacs exits
-# 0 with a file uncompiled and the error scrolled past. `memq nil` over the
-# results is what turns it into an exit code. `mapcar` and not a short-circuit,
-# so one bad file does not hide the next one's errors.
+# the error and returns nil.  Unchecked, that is a pass -- emacs exits 0 with
+# the file uncompiled and the error scrolled past.  The `unless` over its result
+# is what turns it into an exit code.  The loop notes a failure and goes on, so
+# one bad file does not hide the next one's errors, and exits non-zero when it
+# noted any.
+#
+# `find` hands the names to that loop as arguments, through `-exec ... {} +`,
+# and not as text for the shell to split, so a name with a space in it reaches
+# emacs whole.  The exit status is `find`'s, which is non-zero when a loop
+# failed and when the walk itself did, so a directory it could not read is a
+# failure and not a tree with fewer files in it.
+#
+# `! -xtype d` keeps directories, and links to them, out of both lists, as
+# `directory-files-recursively` did.  A directory named `x.elc` would otherwise
+# reach `-delete`, fail it, and skip every compile behind the `&&`.
 
 [repo]
 target = "master"
 
 [checks.compile]
 commands = [
-  '''emacs -Q --batch -L . -L "$HOME/.emacs.d/straight/build/markdown-mode" -l bytecomp --eval '(mapc (quote delete-file) (directory-files-recursively default-directory "[.]elc$"))' --eval '(let ((byte-compile-error-on-warn t)) (when (memq nil (mapcar (quote byte-compile-file) (directory-files-recursively default-directory "[.]el$"))) (kill-emacs 1)))' ''',
+  '''find . -name '*.elc' ! -xtype d -delete && find . -name '*.el' ! -xtype d -exec sh -c 'failed=0; for f; do emacs -Q --batch -L . -L "$HOME/.emacs.d/straight/build/markdown-mode" -l bytecomp --eval "(let ((byte-compile-error-on-warn t)) (unless (byte-compile-file (pop command-line-args-left)) (kill-emacs 1)))" "$f" || failed=1; done; exit $failed' sh {} +''',
 ]
 
 # The tests run with sallet loaded, and the compile above runs without it.  The
