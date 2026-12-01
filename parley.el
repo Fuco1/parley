@@ -571,6 +571,59 @@ report, return `unknown'."
         'unknown))))
 
 
+;;; Telling a repeated name apart
+
+;; The session reader and the transcript's imenu index both offer names
+;; to a `completing-read' that resolves the choice with `assoc', and the
+;; manual gives both one rule for a name offered twice.  The reader is
+;; here and the index is in the view, so the rule is here, below both.
+
+(defun parley-number-repeats (names &optional shorten)
+  "Return one label for each of NAMES, no two of them equal.
+NAMES is a list of strings, and the labels come back in its
+order.  A name no earlier label already uses is its own label.
+Any other is numbered the way `generate-new-buffer-name' makes a
+buffer name unique: `<N>' follows it directly, N being the
+smallest integer from 2 up whose label no earlier label uses.
+So `foo', `foo', `foo<2>', `foo' come back as `foo', `foo<2>',
+`foo<2><2>', `foo<3>', as four buffers made under those names in
+that order would be called.
+
+A name offered twice is numbered because `completing-read' returns
+a string and a caller resolves it to its thing with `assoc', which
+answers every pick of the second with the first.  The first keeps
+its name, because that is the string the operator looks for.
+
+SHORTEN, when non-nil, is a function called with a name and the
+`<N>' suffix it is about to get, and it returns the prefix to put
+before that suffix in place of the whole name.  It is how a
+caller keeps a numbered label inside a length limit of its own
+without cutting the number off.  It has to return the same prefix
+every time it gets the same name and suffix, because the label is
+checked against the earlier labels whole, prefix and suffix
+together, and a number found taken is not tried again."
+  ;; Two tables and not a walk over the labels so far, because the
+  ;; transcript's index numbers every prompt of a long conversation
+  ;; on every look.  `taken' answers what `member' over the labels
+  ;; would, without the walk per name.  `last' holds the number a
+  ;; name's previous repeat took, so its next repeat starts there
+  ;; instead of trying every number from 2 up again.
+  (let ((taken (make-hash-table :test 'equal))
+        (last (make-hash-table :test 'equal))
+        (labels nil))
+    (dolist (name names (nreverse labels))
+      (let ((label name)
+            (n (gethash name last 1)))
+        (while (gethash label taken)
+          (setq n (1+ n))
+          (let ((suffix (format "<%d>" n)))
+            (setq label (concat (if shorten (funcall shorten name suffix) name)
+                                suffix))))
+        (puthash name n last)
+        (puthash label t taken)
+        (push label labels)))))
+
+
 ;;; Listing a session, and reading one
 
 ;; Every way into a session offers the same list in the same order and
@@ -881,12 +934,14 @@ a row is the same row and an empty list the same error whichever
 of them the operator reached for.
 
 The candidates are the rows of `parley-session-row', and a row
-drawn again is offered with \"<N>\" after it, N counting the
-sessions that drew that row so far.  Two live sessions can draw
-one: a session suspended in a pane and another started there
-share a name, a status and a window, and two background agents
-named after one prompt share a name and a status and have no
-pane.  A row is resolved back to its record by the string itself,
+drawn again is offered as the row followed directly by `<2>',
+with no space between, then `<3>', numbered by
+`parley-number-repeats' the way a buffer name is made unique.
+Two live sessions can draw one: a session suspended in a pane and
+another started there share a name, a status and a window, and
+two background agents named after one prompt share a name and a
+status and have no pane.  A row is resolved back to its record by
+the string itself,
 so without the number they would be one candidate the `assoc'
 below resolves to whichever of them came first: a buffer showing
 one conversation and typing into the other one's pane.  A session
@@ -907,21 +962,20 @@ to tell them apart.
 The completion metadata keeps the rows in the order
 `parley-sessions-by-status' put them in; the default would sort
 them alphabetically and lose the status order."
-  (let ((drawn nil)
-        (rows nil))
-    (dolist (session (parley-sessions-by-status))
-      (let* ((fields (parley-session-fields session))
-             (row (parley-session-row
-                   (if (eq (plist-get session :vendor) 'codex)
-                       (plist-put fields :mark parley--codex-row-mark)
-                     fields)
-                   (parley-session-buffer session)))
-             (before (seq-count (lambda (other) (equal other row)) drawn)))
-        (push row drawn)
-        (push (cons (if (zerop before) row (format "%s <%d>" row (1+ before)))
-                    session)
-              rows)))
-    (setq rows (nreverse rows))
+  (let* ((sessions (parley-sessions-by-status))
+         (rows (seq-mapn
+                #'cons
+                (parley-number-repeats
+                 (mapcar
+                  (lambda (session)
+                    (let ((fields (parley-session-fields session)))
+                      (parley-session-row
+                       (if (eq (plist-get session :vendor) 'codex)
+                           (plist-put fields :mark parley--codex-row-mark)
+                         fields)
+                       (parley-session-buffer session))))
+                  sessions))
+                sessions)))
     (unless rows
       (user-error "No live Claude Code or Codex session"))
     (cdr (assoc (completing-read
