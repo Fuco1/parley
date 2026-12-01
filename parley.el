@@ -296,11 +296,8 @@ a prefix would be two the tag could not tell apart."
 
 ;;; Discovering a Codex session
 
-;; Nothing on a Codex TUI's process says which thread it is on: the
-;; rollout is open in Codex's daemon and not in the TUI, and a TUI
-;; started as plain `codex' has no id among its arguments.  Its pane
-;; title does, once `tui.terminal_title' carries `thread-id', so the
-;; title is where a pane and a thread meet.
+;; Why the pane title is where a Codex TUI's pane and its thread meet
+;; is Info node `(parley)Discovery'.
 
 (defcustom parley-codex-home "~/.codex"
   "Directory Codex keeps its threads under.
@@ -626,12 +623,8 @@ together, and a number found taken is not tried again."
 
 ;;; Listing a session, and reading one
 
-;; Every way into a session offers the same list in the same order and
-;; reads it the same way: `parley-switch' without sallet, and
-;; `parley-transcript' called with no session in hand.  Neither of
-;; those files can reach the other -- the picker requires the view and
-;; a `require' does not survive a cycle -- so the list, the columns and
-;; the one `completing-read' over them are here, below both.
+;; Why the list and its reader are here, below both frontends, is Info
+;; node `(parley)Switcher'.
 
 (defconst parley-status-order '(waiting idle working)
   "The statuses sessions are listed in, first to last.
