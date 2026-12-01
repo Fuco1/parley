@@ -863,16 +863,22 @@ it on these four."
 The label checked against the earlier ones is the whole of it,
 shortened name and suffix together: `abd' shortened for `<2>' is
 `a<2>', which the second `abc' already took, so it is `a<3>'.
-A name no earlier label uses is never shortened."
+A name no earlier label uses is never shortened.
+
+The third `abc' starts from the `<2>' the second took and not
+from the beginning again, which is what the calls show: it asks
+for `<3>', finds `a<3>' taken, and takes `<4>', and is never
+handed `<2>' a second time."
   (let ((calls nil))
     (should (equal (parley-number-repeats
-                    '("abc" "abd" "abc" "abd")
+                    '("abc" "abd" "abc" "abd" "abc")
                     (lambda (name suffix)
                       (push (list name suffix) calls)
                       (substring name 0 (- 4 (length suffix)))))
-                   '("abc" "abd" "a<2>" "a<3>")))
+                   '("abc" "abd" "a<2>" "a<3>" "a<4>")))
     (should (equal (nreverse calls)
-                   '(("abc" "<2>") ("abd" "<2>") ("abd" "<3>"))))))
+                   '(("abc" "<2>") ("abd" "<2>") ("abd" "<3>")
+                     ("abc" "<3>") ("abc" "<4>"))))))
 
 
 ;;; Listing a session, and reading one
