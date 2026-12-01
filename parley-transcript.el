@@ -2616,10 +2616,9 @@ neither does any pane while tmux has not been asked.  The pane id
 is never shown in its place: `%15' locates nothing the operator
 can act on.
 
-The working directory is not here.  It is a switcher column
-because the operator is choosing between sessions; in the buffer
-it is `default-directory', and a line repeating what the buffer
-already is spends a line on nothing."
+The working directory is not here.  In the buffer it is
+`default-directory', and a line repeating what the buffer already
+is spends a line on nothing."
   (let* ((session parley-buffer-session)
          (pane (plist-get session :pane))
          (location (and pane (parley-known-pane-location pane))))
