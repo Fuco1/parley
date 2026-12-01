@@ -2736,6 +2736,18 @@ asking a question cannot be read for each other -- and not the
 `●' a run of tool calls collapses to either, which stands in the
 same conversation.  One column wide, as every frame is.")
 
+(defvar-local parley-transcript--spinner-frame 0
+  "Which frame of `parley-input-spinner-frames' the prompt shows, as a count.
+It only ever goes up, and the frame is taken modulo the frames
+there are: the operator may set that list to another length while
+the spinner is running.")
+
+;; Permanent, as everything else the animation stands on is: where a
+;; spinner has got to is part of the animation, and one snapped back
+;; to its first frame because the major mode was entered again jumps
+;; on screen.
+(put 'parley-transcript--spinner-frame 'permanent-local t)
+
 (defun parley-transcript--status-cell ()
   "Return the cell that stands between the rule and the prompt mark.
 One column in every state, so `parley-transcript--quote-marker'
@@ -2895,18 +2907,6 @@ whole of what changes here."
   "Seconds between two frames of the spinner in front of the prompt.
 Ten frames a second, which reads as motion rather than as a mark
 that keeps changing.")
-
-(defvar-local parley-transcript--spinner-frame 0
-  "Which frame of `parley-input-spinner-frames' the prompt shows, as a count.
-It only ever goes up, and the frame is taken modulo the frames
-there are: the operator may set that list to another length while
-the spinner is running.")
-
-;; Permanent, as everything else the animation stands on is: where a
-;; spinner has got to is part of the animation, and one snapped back
-;; to its first frame because the major mode was entered again jumps
-;; on screen.
-(put 'parley-transcript--spinner-frame 'permanent-local t)
 
 (defvar-local parley-transcript--spinner-timer nil
   "The timer animating this buffer's spinner, nil when nothing is animating.")
